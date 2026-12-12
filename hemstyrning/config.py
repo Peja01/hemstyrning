@@ -31,6 +31,7 @@ class TariffConfig:
 class ChargerConfig:
     name: str
     type: str                            # "zaptec" eller "chargeamps"
+    car: str = ""                        # bilens namn i gränssnittet
     id: str = ""                         # laddar-id (tomt = första hittade)
     connector: int = 1                   # Charge Amps connector-id
     phases: int = 3
@@ -49,6 +50,14 @@ class HeatPumpConfig:
     min_offset: int = -3
     max_offset: int = 2
     preheat_below_c: float = 5.0         # förvärm bara när det är kallare än så
+    # innetemperatur (rumsgivare BT50 på många NIBE-modeller)
+    indoor_temp_param: str = "40033"
+    min_indoor_c: float = 20.0           # får aldrig gå under detta
+    max_indoor_c: float = 23.0           # förvärm inte över detta
+    # elpatron (tillsatsvärme)
+    addition_param: str = ""             # parameter för max eleffekt till elpatronen
+    addition_on_value: float = 9         # värde när elpatronen får gå (t.ex. kW eller steg)
+    addition_off_value: float = 0        # värde när elpatronen är blockerad
 
 
 @dataclass
@@ -58,6 +67,7 @@ class Config:
     lon: float = 14.64
     dry_run: bool = True                 # skriv inget till enheterna förrän du slår av detta
     grid_fee_ore: float = 0.0            # rörlig nätavgift öre/kWh (påverkar inte rangordning)
+    charging_capacity_kw: float = 11.0   # hur mycket laddarna får dra tillsammans enligt planen
     tariff: TariffConfig = field(default_factory=TariffConfig)
     chargers: list[ChargerConfig] = field(default_factory=list)
     heatpump: HeatPumpConfig = field(default_factory=HeatPumpConfig)

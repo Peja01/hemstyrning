@@ -140,3 +140,63 @@ def test_heat_plan_flat_prices_does_nothing():
     now = datetime(2026, 12, 14, 0, 0, tzinfo=TZ)
     p = day_prices(now, [0.5, 0.52, 0.51, 0.55])
     assert all(s.offset == 0 for s in planner.plan_heat(HeatPumpConfig(), p, [], TariffConfig(), now))
+
+
+# ---- delad laddkapacitet och prioriterad bil ------------------------------------
+def _two_chargers():
+    return [ChargerConfig("Halo", "chargeamps", max_a=16, phases=3, energy_kwh=11, ready_by=time(7, 0), priority=1),
+            ChargerConfig("Zaptec", "zaptec", max_a=16, phases=3, energy_kwh=11, ready_by=time(7, 0), priority=2)]
+
+
+def test_shared_capacity_spreads_cars_over_cheapest_hours():
+    now = datetime(2026, 12, 14, 18, 0, tzinfo=TZ)
+    p = day_prices(now, [2.0, 1.8, 1.5, 1.0, 0.8, 0.3, 0.2, 0.25, 0.4, 0.9, 1.2, 1.5, 2.5])
+    plans = planner.plan_charging_all(_two_chargers(), p, TariffConfig(), now, capacity_kw=11.04)
+    halo = [s.hour for s in plans["Halo"].slots]
+    zap = [s.hour for s in plans["Zaptec"].slots]
+    assert halo == [0] and zap == [1]          # ingen period dubbelbokad
+    assert plans["Halo"].energy_kwh >= 11 - 0.1
+
+
+def test_priority_car_gets_cheapest_hour():
+    now = datetime(2026, 12, 14, 18, 0, tzinfo=TZ)
+    p = day_prices(now, [2.0, 1.8, 1.5, 1.0, 0.8, 0.3, 0.2, 0.25, 0.4, 0.9, 1.2, 1.5, 2.5])
+    plans = planner.plan_charging_all(_two_chargers(), p, TariffConfig(), now, capacity_kw=11.04, priority="Zaptec")
+    assert [s.hour for s in plans["Zaptec"].slots] == [0]
+    assert [s.hour for s in plans["Halo"].slots] == [1]
+
+
+def test_priority_car_is_allocated_first():
+    a = peakguard.ChargerState("Halo", 3, 6, 16, 1, True)
+    z = peakguard.ChargerState("Zaptec", 3, 6, 16, 0, True)   # prioriterad
+    assert peakguard.allocate([a, z], 6000, None) == {"Halo": 0, "Zaptec": 8}
+
+
+# ---- innetemperatur och elpatron -------------------------------------------------
+def _step(off):
+    return planner.HeatStep(datetime(2026, 12, 14, 18, 0, tzinfo=TZ), off, "dyrt" if off < 0 else "billigt")
+
+
+def test_below_min_indoor_forces_heat_and_addition():
+    d = planner.heat_decision(HeatPumpConfig(min_indoor_c=20), _step(-3), 19.6, addition_mode="off")
+    assert d.offset == 2 and d.addition_on and d.safety
+
+
+def test_near_min_indoor_does_not_lower():
+    d = planner.heat_decision(HeatPumpConfig(min_indoor_c=20), _step(-3), 20.3)
+    assert d.offset == 0
+
+
+def test_expensive_blocks_addition_in_auto():
+    d = planner.heat_decision(HeatPumpConfig(min_indoor_c=20), _step(-3), 21.5)
+    assert d.offset == -3 and not d.addition_on
+
+
+def test_peak_tight_blocks_addition_and_manual_override():
+    assert not planner.heat_decision(HeatPumpConfig(), _step(1), 21.5, peak_tight=True).addition_on
+    assert planner.heat_decision(HeatPumpConfig(), _step(-3), 21.5, addition_mode="on").addition_on
+
+
+def test_comfort_mode_never_lowers_and_warm_house_skips_preheat():
+    assert planner.heat_decision(HeatPumpConfig(), _step(-3), 21.5, mode="komfort").offset == 0
+    assert planner.heat_decision(HeatPumpConfig(max_indoor_c=23), _step(2), 23.4).offset == 0

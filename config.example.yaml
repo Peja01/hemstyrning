@@ -3,6 +3,7 @@ area: SE2
 lat: 63.18          # din position för SMHI-prognosen
 lon: 14.64
 dry_run: true       # sätt till false när du har sett att planen ser rimlig ut
+charging_capacity_kw: 11   # hur mycket bilarna får ladda samtidigt enligt planen
 
 # E.ON:s effektavgift (gäller från 1 sep 2026). Kontrollera mot din faktura
 # eller Mina sidor och justera: fönster, månader, antal toppar och pris.
@@ -21,6 +22,7 @@ tariff:
 chargers:
   - name: Halo
     type: chargeamps
+    car: Kia EV6
     phases: 3
     min_a: 6
     max_a: 16
@@ -29,6 +31,7 @@ chargers:
     ready_by: "07:00"
   - name: Zaptec
     type: zaptec
+    car: Citroën ë-C4
     phases: 3
     min_a: 6
     max_a: 16
@@ -42,3 +45,9 @@ heatpump:
   min_offset: -3
   max_offset: 2
   preheat_below_c: 5
+  indoor_temp_param: "40033"   # rumsgivare BT50 (kontrollera med --list-params)
+  min_indoor_c: 20             # får aldrig bli kallare inne än så
+  max_indoor_c: 23             # förvärm inte över detta
+  addition_param: ""           # parameter för elpatronens max effekt (tomt = styr inte)
+  addition_on_value: 9
+  addition_off_value: 0

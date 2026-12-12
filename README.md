@@ -16,9 +16,19 @@ från Tibber Pulse.
 | Enheter | Zaptec Cloud API, Charge Amps eAPI, myUplink API | `devices/` |
 | Webb | Status, prisgraf, plan och knappar för Auto / Ladda nu / Stoppa | http://<pi>:8080 |
 
-**Laddning:** varje laddare får de billigaste perioderna före sin deadline. Perioder inom
-effektfönstret får ett påslag (0,5 kr/kWh) så att natten föredras. "Ladda nu" tvingar på
+**Laddning:** bilarna får de billigaste perioderna före sin "klar kl". De planeras tillsammans
+inom `charging_capacity_kw`, så att båda inte laddar fullt samtidigt. Den **prioriterade bilen**
+(stjärnan i gränssnittet) planeras först och får ström först när effekten är begränsad. Perioder
+inom effektfönstret får ett påslag (0,5 kr/kWh) så att natten föredras. "Ladda nu" tvingar på
 laddningen, men effektvakten kan fortfarande sänka strömmen om taket skulle överskridas.
+
+**Innetemperatur:** pumpens rumsgivare (BT50) läses via myUplink. Under lägsta innetemperatur
+höjs värmen alltid och elpatronen får gå, oavsett pris och effekt. Nära gränsen sänks värmen
+aldrig, och över maxgränsen förvärms det inte. Läget **Komfort** sänker aldrig värmen.
+
+**Elpatron:** i Auto blockeras den när elen är dyr eller när effekttoppen är nära. Den kan också
+tvingas till Tillåt eller Blockera. Kräver att `addition_param` pekar på pumpens parameter för
+elpatronens max effekt.
 
 **Värmepump:** billigaste fjärdedelen av perioderna höjer förskjutningen (upp till +2 när det
 är kallare än 5 °C), dyraste fjärdedelen sänker den (−3, men bara −1 under −15 °C). Är

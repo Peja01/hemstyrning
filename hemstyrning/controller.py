@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,7 +12,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from . import peakguard, planner
-from .config import Config
+from .config import Config, _t
 from .devices.chargers import ChargeAmps, Charger, DryRunCharger, Zaptec
 from .devices.heatpump import MyUplink
 from .sources import prices as price_src
@@ -33,6 +34,18 @@ def now() -> datetime:
 
 
 @dataclass
+class Settings:
+    """Det som går att ändra i gränssnittet. Sparas i data/settings.json."""
+    charger_mode: dict = field(default_factory=dict)   # namn -> "auto" | "on" | "off"
+    priority: str | None = None                        # prioriterad bil (laddare)
+    energy_kwh: dict = field(default_factory=dict)     # namn -> kWh att ladda
+    ready_by: dict = field(default_factory=dict)       # namn -> "HH:MM"
+    heat_mode: str = "auto"                            # "auto" | "komfort"
+    addition_mode: str = "auto"                        # "auto" | "on" | "off"
+    min_indoor_c: float | None = None
+
+
+@dataclass
 class State:
     prices: list = field(default_factory=list)
     forecast: list = field(default_factory=list)
@@ -41,9 +54,12 @@ class State:
     live: tibber_pulse.LiveReading | None = None
     allocation: dict = field(default_factory=dict)
     sent: dict = field(default_factory=dict)          # namn -> (ampere, tid)
-    overrides: dict = field(default_factory=dict)     # namn -> "auto" | "on" | "off"
     heat_offset: int | None = None
     heat_reason: str = ""
+    heat_safety: bool = False
+    addition_on: bool | None = None
+    indoor_c: float | None = None
+    peak_tight: bool = False
     errors: dict = field(default_factory=dict)
 
 
@@ -51,9 +67,11 @@ class Controller:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.state = State()
+        self.settings = Settings()
         self.tracker = PeakTracker(cfg.tariff)
         STATE_DIR.mkdir(exist_ok=True)
         self.tracker.load(STATE_DIR / "peaks.json")
+        self._load_settings()
         self.chargers: dict[str, Charger] = {}
         for c in cfg.chargers:
             dev: Charger
@@ -65,11 +83,56 @@ class Controller:
             else:
                 raise ValueError(f"Okänd laddartyp: {c.type}")
             self.chargers[c.name] = DryRunCharger(dev) if cfg.dry_run else dev
-            self.state.overrides[c.name] = "auto"
+            self.settings.charger_mode.setdefault(c.name, "auto")
         self.heatpump = (
             MyUplink(cfg.myuplink_client_id, cfg.myuplink_client_secret, cfg.heatpump.device_id, cfg.dry_run)
             if cfg.myuplink_client_id else None
         )
+
+    # ---- inställningar ------------------------------------------------------
+    def _load_settings(self) -> None:
+        p = STATE_DIR / "settings.json"
+        if p.exists():
+            try:
+                self.settings = Settings(**json.loads(p.read_text()))
+            except Exception:  # noqa: BLE001
+                log.warning("Kunde inte läsa settings.json, använder standard")
+        if self.settings.min_indoor_c is not None:
+            self.cfg.heatpump.min_indoor_c = self.settings.min_indoor_c
+
+    def save_settings(self) -> None:
+        (STATE_DIR / "settings.json").write_text(json.dumps(self.settings.__dict__, ensure_ascii=False))
+
+    def update_settings(self, data: dict) -> None:
+        s = self.settings
+        names = {c.name for c in self.cfg.chargers}
+        if "priority" in data:
+            s.priority = data["priority"] if data["priority"] in names else None
+        for n, m in (data.get("charger_mode") or {}).items():
+            if n in names and m in ("auto", "on", "off"):
+                s.charger_mode[n] = m
+        for n, v in (data.get("energy_kwh") or {}).items():
+            if n in names:
+                s.energy_kwh[n] = max(0.0, min(100.0, float(v)))
+        for n, v in (data.get("ready_by") or {}).items():
+            if n in names:
+                _t(v)  # validera
+                s.ready_by[n] = v
+        if data.get("heat_mode") in ("auto", "komfort"):
+            s.heat_mode = data["heat_mode"]
+        if data.get("addition_mode") in ("auto", "on", "off"):
+            s.addition_mode = data["addition_mode"]
+        if "min_indoor_c" in data:
+            s.min_indoor_c = max(15.0, min(25.0, float(data["min_indoor_c"])))
+            self.cfg.heatpump.min_indoor_c = s.min_indoor_c
+        self.save_settings()
+        self.compute_plans(now())
+
+    def _charger_cfgs(self):
+        for c in self.cfg.chargers:
+            if c.name in self.settings.ready_by:
+                c.ready_by = _t(self.settings.ready_by[c.name])
+        return self.cfg.chargers
 
     # ---- planering ---------------------------------------------------------
     async def replan(self) -> None:
@@ -87,20 +150,19 @@ class Controller:
         self.compute_plans(now())
 
     def compute_plans(self, t: datetime) -> None:
-        self.state.charge_plans = {
-            c.name: planner.plan_charging(c, self.state.prices, self.cfg.tariff, t) for c in self.cfg.chargers
-        }
+        self.state.charge_plans = planner.plan_charging_all(
+            self._charger_cfgs(), self.state.prices, self.cfg.tariff, t,
+            self.cfg.charging_capacity_kw, self.settings.priority, self.settings.energy_kwh)
         self.state.heat_plan = planner.plan_heat(
             self.cfg.heatpump, self.state.prices, self.state.forecast, self.cfg.tariff, t)
 
     # ---- effektvakt och laddning --------------------------------------------
     def wants_charge(self, name: str, t: datetime) -> bool:
-        mode = self.state.overrides.get(name, "auto")
+        mode = self.settings.charger_mode.get(name, "auto")
         if mode != "auto":
             return mode == "on"
         plan = self.state.charge_plans.get(name)
-        slot_min = self._slot_minutes()
-        return bool(plan and plan.active(t, slot_min))
+        return bool(plan and plan.active(t, self._slot_minutes()))
 
     def _slot_minutes(self) -> int:
         p = self.state.prices
@@ -110,12 +172,13 @@ class Controller:
         live = self.state.live
         chargers_a = {n: (self.state.sent.get(n, (0, None))[0]) for n in self.chargers}
         states = [
-            peakguard.ChargerState(c.name, c.phases, c.min_a, c.max_a, c.priority,
+            peakguard.ChargerState(c.name, c.phases, c.min_a, c.max_a,
+                                   0 if c.name == self.settings.priority else c.priority,
                                    self.wants_charge(c.name, t), chargers_a[c.name])
             for c in self.cfg.chargers
         ]
         if live is None:
-            # utan mätdata: ladda bara på lägsta ström
+            self.state.peak_tight = False
             return {s.name: (s.min_a if s.wants_charge else 0) for s in states}
         used, elapsed, remaining = self.tracker.period_status(t)
         chargers_w = sum(s.current_a * 230 * s.phases for s in states)
@@ -125,6 +188,8 @@ class Controller:
             used_kwh=used, elapsed_h=elapsed, remaining_h=remaining,
             house_w=live.power_w, chargers_w=chargers_w,
         )
+        min_w = min((c.min_a * 230 * c.phases for c in self.cfg.chargers), default=4140)
+        self.state.peak_tight = budget is not None and budget < min_w
         fuse = peakguard.fuse_headroom_a(self.cfg.tariff.main_fuse_a, live.currents_a, sum(chargers_a.values()))
         return peakguard.allocate(states, budget, fuse)
 
@@ -147,21 +212,46 @@ class Controller:
                 self.state.errors[name] = str(e)
                 log.exception("Kunde inte styra %s", name)
 
-    # ---- värmepump --------------------------------------------------------
-    async def heat_once(self) -> None:
-        step = planner.heat_offset_now(self.state.heat_plan, now())
-        if not step:
-            return
-        self.state.heat_reason = step.reason
-        if step.offset == self.state.heat_offset or not self.heatpump:
-            self.state.heat_offset = step.offset
+    # ---- värmepump och elpatron ----------------------------------------------
+    async def read_indoor(self) -> None:
+        hp = self.cfg.heatpump
+        if not self.heatpump or not hp.indoor_temp_param:
             return
         try:
-            await self.heatpump.set_point(self.cfg.heatpump.offset_param, step.offset)
-            self.state.heat_offset = step.offset
+            for p in await self.heatpump.points():
+                if str(p.get("parameterId")) == hp.indoor_temp_param:
+                    self.state.indoor_c = float(p["value"])
+            self.state.errors.pop("innetemp", None)
+        except Exception as e:  # noqa: BLE001
+            self.state.errors["innetemp"] = str(e)
+
+    async def heat_once(self) -> None:
+        await self.read_indoor()
+        self.apply_heat_decision(now())
+        if not self.heatpump:
+            return
+        hp = self.cfg.heatpump
+        try:
+            if self.state.heat_offset != self._sent_offset:
+                await self.heatpump.set_point(hp.offset_param, self.state.heat_offset)
+                self._sent_offset = self.state.heat_offset
+            if hp.addition_param and self.state.addition_on != self._sent_addition:
+                value = hp.addition_on_value if self.state.addition_on else hp.addition_off_value
+                await self.heatpump.set_point(hp.addition_param, value)
+                self._sent_addition = self.state.addition_on
             self.state.errors.pop("nibe", None)
         except Exception as e:  # noqa: BLE001
             self.state.errors["nibe"] = str(e)
+
+    _sent_offset: int | None = None
+    _sent_addition: bool | None = None
+
+    def apply_heat_decision(self, t: datetime) -> None:
+        step = planner.heat_offset_now(self.state.heat_plan, t)
+        d = planner.heat_decision(self.cfg.heatpump, step, self.state.indoor_c,
+                                  self.settings.heat_mode, self.settings.addition_mode, self.state.peak_tight)
+        self.state.heat_offset, self.state.heat_reason = d.offset, d.reason
+        self.state.addition_on, self.state.heat_safety = d.addition_on, d.safety
 
     # ---- loopar -----------------------------------------------------------
     async def _every(self, seconds: int, fn) -> None:
@@ -196,36 +286,60 @@ class Controller:
     # ---- för webbgränssnittet ----------------------------------------------
     def snapshot(self) -> dict:
         t = now()
-        s = self.state
+        s, st = self.state, self.settings
         used, elapsed, remaining = self.tracker.period_status(t)
         month = t.strftime("%Y-%m")
+        current_price = next((p.sek_per_kwh for p in s.prices if p.start <= t < p.end), None)
+        hp = self.cfg.heatpump
         return {
             "time": t.isoformat(),
             "dry_run": self.cfg.dry_run,
+            "area": self.cfg.area,
             "power_w": s.live.power_w if s.live else None,
             "phase_currents": s.live.currents_a if s.live else None,
+            "price_now": current_price,
             "period": {
                 "counts": counts(self.cfg.tariff, self.tracker.period or t),
                 "used_kwh": round(used, 3),
                 "projected_kw": round(used / elapsed, 2) if elapsed > 0.01 else None,
                 "remaining_min": round(remaining * 60),
             },
+            "peak_tight": s.peak_tight,
             "target_kw": self.tracker.effective_target_kw(t),
             "month_peaks_kw": [round(p, 2) for p in self.tracker.month_peaks(month)],
             "month_peak_avg_kw": round(self.tracker.month_peak_kw(month), 2),
             "est_power_fee_sek": round(self.tracker.month_peak_kw(month) * self.cfg.tariff.price_per_kw),
             "prices": [{"start": p.start.isoformat(), "sek": p.sek_per_kwh} for p in s.prices if p.end > t],
             "temps": [{"time": w.time.astimezone(TZ).isoformat(), "c": w.temp_c} for w in s.forecast[:48]],
+            "outdoor_c": smhi.temp_at(s.forecast, t),
+            "priority": st.priority,
             "chargers": {
-                n: {
-                    "mode": s.overrides.get(n),
-                    "allocated_a": s.allocation.get(n),
-                    "planned_slots": [x.isoformat() for x in p.slots],
-                    "deadline": p.deadline.isoformat(),
+                c.name: {
+                    "car": c.car or c.name,
+                    "mode": st.charger_mode.get(c.name, "auto"),
+                    "allocated_a": s.allocation.get(c.name),
+                    "phases": c.phases,
+                    "energy_kwh": st.energy_kwh.get(c.name, c.energy_kwh),
+                    "ready_by": c.ready_by.strftime("%H:%M"),
+                    "planned_kw": {k.isoformat(): v for k, v in (s.charge_plans[c.name].kw or {}).items()}
+                    if c.name in s.charge_plans else {},
+                    "planned_kwh": s.charge_plans[c.name].energy_kwh if c.name in s.charge_plans else 0,
+                    "deadline": s.charge_plans[c.name].deadline.isoformat() if c.name in s.charge_plans else None,
                 }
-                for n, p in s.charge_plans.items()
+                for c in self.cfg.chargers
             },
-            "heat": {"offset": s.heat_offset, "reason": s.heat_reason,
-                     "plan": [{"start": h.start.isoformat(), "offset": h.offset} for h in s.heat_plan]},
+            "heat": {
+                "mode": st.heat_mode,
+                "offset": s.heat_offset,
+                "reason": s.heat_reason,
+                "safety": s.heat_safety,
+                "indoor_c": s.indoor_c,
+                "min_indoor_c": hp.min_indoor_c,
+                "max_indoor_c": hp.max_indoor_c,
+                "addition_mode": st.addition_mode,
+                "addition_on": s.addition_on,
+                "addition_controlled": bool(hp.addition_param),
+                "plan": [{"start": h.start.isoformat(), "offset": h.offset} for h in s.heat_plan],
+            },
             "errors": s.errors,
         }
