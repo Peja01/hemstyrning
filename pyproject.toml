@@ -22,4 +22,4 @@ build-backend = "setuptools.build_meta"
 include = ["hemstyrning*"]
 
 [tool.setuptools.package-data]
-hemstyrning = ["static/*.html"]
+hemstyrning = ["static/*"]

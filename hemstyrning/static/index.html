@@ -2,7 +2,13 @@
 <html lang="sv">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d4b34">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hemstyrning">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>Hemstyrning</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -15,7 +21,16 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;font:15px/1.45 Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);overflow-x:clip}
-.w{max-width:1100px;margin:auto;padding:14px;display:grid;gap:12px}
+.w{max-width:560px;margin:auto;padding:12px 12px calc(84px + env(safe-area-inset-bottom));display:grid;gap:10px}
+.view{display:none;gap:10px}.view.on{display:grid}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--bg);border-bottom:1px solid var(--bd)}
+.top>*{max-width:none}.top .lg{margin:0}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;min-height:52px;border-radius:12px;color:var(--mut);text-decoration:none;font-size:12px;font-weight:600}
+.tabs a svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tabs a.on{color:var(--acc);background:var(--soft)}
+.qrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--bd)}
+.qrow:first-child{border-top:0}.qrow .t{flex:1}.qrow .t b{display:block}.qrow .t small{display:block}
 .c{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px}
 header.c{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px}
 .lg{display:inline-flex;width:34px;height:34px;border-radius:9px;background:var(--acc);color:var(--acct);align-items:center;justify-content:center;margin-right:10px;flex:none}
@@ -25,8 +40,8 @@ small,.m{color:var(--mut);font-size:13px}
 .pill{display:inline-block;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--soft);color:var(--acc)}
 .pill.warn{background:var(--warn);color:var(--warnt)}.pill.bad{background:var(--bad);color:var(--badt)}
 .hero{display:grid;gap:14px}
-.say{font-size:clamp(20px,3.2vw,28px);font-weight:800;line-height:1.2;margin:0}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.say{font-size:22px;font-weight:800;line-height:1.2;margin:0}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .k{background:var(--in);border:1px solid var(--bd);border-radius:12px;padding:10px 12px}
 .k .v{font-size:26px;font-weight:800;line-height:1.1;margin:2px 0}
 .meter{height:8px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:6px}
@@ -39,7 +54,8 @@ small,.m{color:var(--mut);font-size:13px}
 .name{display:flex;align-items:center;gap:10px;font-weight:800;font-size:16px}
 .dot{width:12px;height:12px;border-radius:50%;flex:none}
 button{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--bd);background:var(--in);color:var(--ink);padding:9px 14px;border-radius:10px;cursor:pointer;min-height:44px}
-button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.btnl{display:inline-flex;align-items:center;font-size:14px;font-weight:600;border:1px solid var(--bd);background:var(--in);color:var(--ink);padding:0 14px;border-radius:10px;min-height:44px;text-decoration:none}
+button:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 button.on{background:var(--acc);color:var(--acct);border-color:var(--acc)}
 .seg{display:inline-flex;flex-wrap:wrap;gap:4px;background:var(--in);border:1px solid var(--bd);border-radius:12px;padding:4px}
 .seg button{border:0;min-height:40px;padding:8px 14px}
@@ -61,49 +77,51 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
 .peaks{display:flex;gap:8px;flex-wrap:wrap}
 .peaks div{background:var(--in);border:1px solid var(--bd);border-radius:10px;padding:6px 10px;font-weight:700}
 .err{background:var(--bad);color:var(--badt);border-radius:12px;padding:10px 14px;font-size:14px}
-@media(max-width:600px){.w{padding:8px;gap:8px}.c{padding:12px;border-radius:14px}.k .v{font-size:22px}}
+@media(max-width:380px){.c{padding:12px;border-radius:14px}.k .v{font-size:22px}.seg button{padding:8px 10px}}
 @media(prefers-reduced-motion:no-preference){.meter i{transition:width .4s}}
 </style>
 </head>
 <body>
-<div class="w">
-<header class="c">
- <div style="display:flex;align-items:center"><span class="lg"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
- <div><h1>Hemstyrning</h1><small id="sub">Värmepump och elbilsladdning efter elpris, effekt och väder</small></div></div>
+<header class="top">
+ <span class="lg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
+ <div style="flex:1"><h1 id="ttl">Hem</h1><small id="sub">Värmepump och elbilar</small></div>
  <span id="dry" class="pill"></span>
 </header>
 
-<section class="c hero">
- <p class="say" id="say">Hämtar läget…</p>
- <div class="kpis">
-  <div class="k"><span class="lb">Elpris nu</span><div class="v" id="kPrice">–</div><small id="kPriceS"></small></div>
-  <div class="k"><span class="lb">Effekt denna timme</span><div class="v" id="kPow">–</div><small id="kPowS"></small><div class="meter" id="kMeter"><i></i></div></div>
-  <div class="k"><span class="lb">Inne</span><div class="v" id="kIn">–</div><small id="kInS"></small></div>
-  <div class="k"><span class="lb">Ute</span><div class="v" id="kOut">–</div><small id="kOutS"></small></div>
+<main class="w">
+<section class="view" id="v-hem">
+ <div class="c hero">
+  <p class="say" id="say">Hämtar läget…</p>
+  <div class="kpis">
+   <div class="k"><span class="lb">Elpris nu</span><div class="v" id="kPrice">–</div><small id="kPriceS"></small></div>
+   <div class="k"><span class="lb">Effekt timmen</span><div class="v" id="kPow">–</div><small id="kPowS"></small><div class="meter" id="kMeter"><i></i></div></div>
+   <div class="k"><span class="lb">Inne</span><div class="v" id="kIn">–</div><small id="kInS"></small></div>
+   <div class="k"><span class="lb">Ute</span><div class="v" id="kOut">–</div><small id="kOutS"></small></div>
+  </div>
  </div>
+ <div id="errs"></div>
+ <div class="c"><span class="lb">Snabbval</span><div id="quick"></div></div>
 </section>
 
-<div id="errs"></div>
+<section class="view" id="v-bilar"><div class="c"><small>Laddar automatiskt under de billigaste timmarna före avresa. Stjärnan ger en bil förtur.</small><div id="cars"></div></div></section>
 
-<div class="grid2">
- <section class="c"><h2>Elbilar</h2><small>Laddar automatiskt under de billigaste timmarna före avresa.</small><div id="cars"></div></section>
- <section class="c"><h2>Värmepump</h2><small>Förskjuter värmen till billiga timmar men håller alltid lägsta innetemperatur.</small><div id="heat"></div></section>
-</div>
+<section class="view" id="v-varme"><div class="c"><small>Förskjuter värmen till billiga timmar men håller alltid lägsta innetemperatur.</small><div id="heat"></div></div></section>
 
-<section class="c">
- <h2>Elpris och plan</h2><small>Staplarna visar spotpriset per kvart. Raderna under visar när bilarna laddar och hur värmen förskjuts.</small>
- <div id="chart" style="margin-top:10px"></div>
- <div class="legend" id="legend"></div>
+<section class="view" id="v-plan">
+ <div class="c"><h2>Elpris och plan</h2><small>Staplarna är spotpriset per kvart. Raderna under visar när bilarna laddar och hur värmen förskjuts. Tryck på en stapel för detaljer.</small>
+  <div id="chart" style="margin-top:10px"></div><div class="legend" id="legend"></div></div>
+ <div class="c"><h2>Effektavgift</h2><small id="tariffS"></small>
+  <div style="margin-top:10px"><span class="lb">Snitt av månadens toppar</span><div class="big" id="peakAvg">–</div></div>
+  <div class="peaks" id="peaks" style="margin-top:10px"></div></div>
 </section>
+</main>
 
-<section class="c">
- <h2>Effektavgift</h2><small id="tariffS"></small>
- <div class="row" style="margin-top:10px;align-items:flex-end">
-  <div><span class="lb">Snitt av månadens toppar</span><div class="big" id="peakAvg">–</div></div>
-  <div class="peaks" id="peaks"></div>
- </div>
-</section>
-</div>
+<nav class="tabs" aria-label="Meny">
+ <a href="#hem" data-v="hem"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Hem</a>
+ <a href="#bilar" data-v="bilar"><svg viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v3h-3v-2H6v2H3zM7.5 13.5h.01M16.5 13.5h.01"/></svg>Bilar</a>
+ <a href="#varme" data-v="varme"><svg viewBox="0 0 24 24"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg>Värme</a>
+ <a href="#plan" data-v="plan"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Plan</a>
+</nav>
 <div id="tip"></div>
 
 <script>
@@ -214,24 +232,39 @@ function chart(d) {
   s += `<text x="${L-6}" y="${hy+12}" text-anchor="end">Värme</text>`;
   P.forEach((p, i) => { const o = hp.get(new Date(p.start).getTime()); if (o) s += `<rect x="${L+i*bw}" y="${hy}" width="${Math.max(1,bw-1.5)}" height="14" rx="3" fill="${o>0?'var(--hot)':'var(--cool)'}" opacity="${0.45+0.18*Math.abs(o)}" data-t="Värme ${o>0?'+':''}${o} kl ${fmtT(p.start)}"/>`; });
   el.innerHTML = s + '</svg>';
-  el.querySelectorAll('[data-t]').forEach(r => { r.onmousemove = e => { const t = $('tip'); t.textContent = r.dataset.t; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 220) + 'px'; t.style.top = (e.clientY + 12) + 'px'; }; r.onmouseleave = () => $('tip').style.display = 'none'; });
+  el.querySelectorAll('[data-t]').forEach(r => { r.onmousemove = e => { const t = $('tip'); t.textContent = r.dataset.t; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 220) + 'px'; t.style.top = (e.clientY + 12) + 'px'; }; r.onmouseleave = () => $('tip').style.display = 'none'; r.onclick = r.onmousemove; });
   $('legend').innerHTML = names.map((nm, j) => `<span><i style="background:${CAR[j%2]}"></i>${esc(d.chargers[nm].car)} laddar</span>`).join('') +
     `<span><i style="background:var(--hot)"></i>Förvärmning</span><span><i style="background:var(--cool)"></i>Sänkt värme</span><span><i style="background:var(--acc)"></i>Just nu</span>`;
 }
+function renderQuick(d) {
+  const cars = Object.entries(d.chargers).map(([n, c], i) => {
+    const st = c.allocated_a > 0 ? `Laddar ${c.allocated_a} A` : c.mode === 'off' ? 'Stoppad' : c.mode === 'on' ? 'Väntar på utrymme' : (nextSlot(c, d.time) ? `Börjar ${fmtT(nextSlot(c, d.time))}` : 'Ingen laddning planerad');
+    const on = c.mode === 'on';
+    return `<div class="qrow"><span class="dot" style="background:${CAR[i%2]}"></span><div class="t"><b>${esc(c.car)}${d.priority===n?' ★':''}</b><small>${esc(st)}</small></div>
+      <button class="${on?'on':''}" aria-pressed="${on}" data-act="mode:${esc(n)}" data-v="${on?'auto':'on'}">${on?'Avbryt':'Ladda nu'}</button></div>`;
+  }).join('');
+  const h = d.heat;
+  const heat = `<div class="qrow"><span class="dot" style="background:var(--hot)"></span><div class="t"><b>Värmepump ${h.offset==null?'':(h.offset>0?'+':'')+(h.offset??'')}</b><small>${esc(h.reason||'')}</small></div>
+    <a class="btnl" href="#varme">Ändra</a></div>
+    <div class="qrow"><span class="dot" style="background:var(--cool)"></span><div class="t"><b>Elpatron</b><small>${h.addition_on==null?'–':h.addition_on?'Får gå':'Blockerad'}</small></div>
+    <a class="btnl" href="#varme">Ändra</a></div>`;
+  $('quick').innerHTML = cars + heat;
+}
 function render(d) {
   D = d;
-  $('dry').textContent = d.dry_run ? 'Testläge: inget skickas till enheterna' : 'Styr enheterna';
+  renderQuick(d);
+  $('dry').textContent = d.dry_run ? 'Testläge' : 'Aktiv';
   $('dry').className = 'pill' + (d.dry_run ? ' warn' : '');
   $('say').textContent = summary(d);
   const lvl = priceLevel(d);
-  $('kPrice').textContent = kr(d.price_now); $('kPriceS').textContent = lvl ? `${lvl[0].toUpperCase()+lvl.slice(1)} jämfört med kommande dygn · ${d.area}` : '';
+  $('kPrice').textContent = kr(d.price_now); $('kPriceS').textContent = lvl ? `${lvl[0].toUpperCase()+lvl.slice(1)} · ${d.area}` : '';
   const pr = d.period.projected_kw, tg = d.target_kw;
   $('kPow').textContent = pr == null ? (d.power_w == null ? '–' : num(d.power_w/1000) + ' kW') : num(pr) + ' kW';
-  $('kPowS').textContent = d.period.counts ? `Mål ${num(tg)} kW · ${d.period.remaining_min} min kvar av timmen` : 'Räknas inte i effektavgiften nu';
+  $('kPowS').textContent = d.period.counts ? `Mål ${num(tg)} kW · ${d.period.remaining_min} min kvar` : 'Räknas inte i effektavgiften nu';
   $('kMeter').className = 'meter' + (pr > tg ? ' over' : ''); $('kMeter').firstChild.style.width = Math.min(100, (pr || 0) / tg * 100) + '%';
   $('kIn').textContent = d.heat.indoor_c == null ? '–' : num(d.heat.indoor_c) + '°'; $('kInS').textContent = `Lägst ${num(d.heat.min_indoor_c)}°`;
   $('kOut').textContent = d.outdoor_c == null ? '–' : num(d.outdoor_c, 0) + '°';
-  const temps = d.temps.map(t => t.c); $('kOutS').textContent = temps.length ? `Ett dygn framåt: ${num(Math.min(...temps.slice(0,24)),0)}° till ${num(Math.max(...temps.slice(0,24)),0)}°` : 'SMHI';
+  const temps = d.temps.map(t => t.c); $('kOutS').textContent = temps.length ? `Dygnet: ${num(Math.min(...temps.slice(0,24)),0)}° till ${num(Math.max(...temps.slice(0,24)),0)}°` : 'SMHI';
   renderCars(d); renderHeat(d); chart(d);
   $('peakAvg').textContent = num(d.month_peak_avg_kw, 2) + ' kW';
   $('peaks').innerHTML = d.month_peaks_kw.map(p => `<div>${num(p,1)} kW</div>`).join('') || '<small>Inga toppar ännu denna månad</small>';
@@ -253,6 +286,14 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { const s = e.target.closest('select[data-act=ready]'); if (s) send({ready_by: {[s.dataset.n]: s.value}}); });
 const ro = new ResizeObserver(() => D && chart(D)); ro.observe($('chart'));
+const TITLES = {hem:'Hem', bilar:'Elbilar', varme:'Värmepump', plan:'Plan och pris'};
+function route() {
+  const v = TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'hem';
+  document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
+  document.querySelectorAll('.tabs a').forEach(a => { a.classList.toggle('on', a.dataset.v === v); a.toggleAttribute('aria-current', a.dataset.v === v); });
+  $('ttl').textContent = TITLES[v]; $('tip').style.display = 'none'; scrollTo(0, 0);
+}
+addEventListener('hashchange', route); route();
 load(); if (!window.DEMO_API) setInterval(load, 10000);
 }
 </script>

@@ -4,11 +4,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from . import controller as ctl
 
-PAGE = (Path(__file__).parent / "static" / "index.html").read_text(encoding="utf-8")
+STATIC = Path(__file__).parent / "static"
+PAGE = (STATIC / "index.html").read_text(encoding="utf-8")
 
 
 def create_app(ctrl: ctl.Controller) -> FastAPI:
@@ -38,6 +39,14 @@ def create_app(ctrl: ctl.Controller) -> FastAPI:
     async def replan() -> dict:
         await ctrl.replan()
         return {"ok": True}
+
+    @app.get("/manifest.webmanifest")
+    def manifest() -> FileResponse:
+        return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @app.get("/icon.svg")
+    def icon() -> FileResponse:
+        return FileResponse(STATIC / "icon.svg", media_type="image/svg+xml")
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
