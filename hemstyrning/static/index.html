@@ -10,6 +10,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
 <title>Hemstyrning</title>
+<script src="config.js" onerror="0"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
@@ -20,6 +21,7 @@
 --car1:light-dark(#257de0,#338ced);--car2:light-dark(#f47230,#e76624);--hot:light-dark(#ec4647,#eb6263);--cool:light-dark(#6a4ce2,#9887ef);--bar:light-dark(#a9bfb1,#3f5a4a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;font:15px/1.45 Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);overflow-x:clip}
 .w{max-width:560px;margin:auto;padding:12px 12px calc(84px + env(safe-area-inset-bottom));display:grid;gap:10px}
 .view{display:none;gap:10px}.view.on{display:grid}
@@ -79,10 +81,22 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin-top:8px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+#tip.bad{background:var(--bad);color:var(--badt)}
 #tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 10px;font-size:13px;display:none;z-index:9;box-shadow:0 4px 14px rgb(0 0 0/.12)}
 .peaks{display:flex;gap:8px;flex-wrap:wrap}
 .peaks div{background:var(--in);border:1px solid var(--bd);border-radius:10px;padding:6px 10px;font-weight:700}
 .err{background:var(--bad);color:var(--badt);border-radius:12px;padding:10px 14px;font-size:14px}
+.f{display:grid;gap:4px;margin-top:10px}
+.f label{font-size:13px;font-weight:600}
+input{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--in);color:var(--ink);min-height:44px;width:100%}
+input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.pri{background:var(--acc);color:var(--acct);border-color:var(--acc)}
+.grp{border-top:1px solid var(--bd);padding-top:14px;margin-top:14px}
+.grp:first-of-type{border-top:0;margin-top:6px;padding-top:0}
+.ok{color:var(--acc);font-weight:600}
+.gear{background:none;border:0;padding:0;width:44px;min-height:44px;color:var(--ink);display:inline-flex;align-items:center;justify-content:center}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.login{max-width:400px;margin:10vh auto 0}
 @media(max-width:380px){.c{padding:12px;border-radius:14px}.k .v{font-size:22px}.seg button{padding:8px 10px}}
 @media(prefers-reduced-motion:no-preference){.meter i{transition:width .4s}}
 </style>
@@ -92,6 +106,7 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
  <span class="lg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
  <div style="flex:1"><h1 id="ttl">Hem</h1><small id="sub">Värmepump och elbilar</small></div>
  <span id="dry" class="pill"></span>
+ <a class="gear" href="#installningar" aria-label="Inställningar" id="gearBtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a>
 </header>
 
 <main class="w">
@@ -131,13 +146,31 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
  <div class="c"><h2>Senaste händelser</h2><small>Vad appen har skickat till laddarna och värmepumpen.</small><div id="events" style="margin-top:6px"></div></div>
  <div class="c"><h2>Ladda ner</h2><small>Allt loggas: spotpris per kvart, effekt per minut, förbrukning och kostnad per kvart samt alla styrhändelser. Filerna öppnas i Excel.</small>
   <div class="dl" style="margin-top:10px">
-   <a class="btnl" href="api/export/energy.csv" download>Förbrukning per kvart</a>
-   <a class="btnl" href="api/export/power.csv" download>Effekt per minut</a>
-   <a class="btnl" href="api/export/prices.csv" download>Elpriser</a>
-   <a class="btnl" href="api/export/events.csv" download>Händelser</a>
+   <a class="btnl" href="#" data-dl="energy">Förbrukning per kvart</a>
+   <a class="btnl" href="#" data-dl="power">Effekt per minut</a>
+   <a class="btnl" href="#" data-dl="prices">Elpriser</a>
+   <a class="btnl" href="#" data-dl="events">Händelser</a>
   </div><small id="dlNote"></small></div>
 </section>
+
+<section class="view" id="v-installningar">
+ <div class="c"><h2>Läge</h2><small>I testläge räknar appen och loggar allt, men skickar inga kommandon till laddarna eller värmepumpen. Byt till Aktiv när du har sett att planen ser rimlig ut.</small>
+  <div style="margin-top:10px" id="dryCtl"></div></div>
+ <div class="c" id="acctCard"><h2>Konton</h2><small>Uppgifterna sparas krypterat i databasen och visas aldrig igen. Fyll bara i det du vill ändra.</small><div id="accts"></div></div>
+ <div class="c"><h2>Effekt och säkring</h2><small>Effektvakten håller timmen under målet. Målet höjs automatiskt om månaden redan har högre toppar.</small><div id="limits"></div></div>
+ <div class="c"><details><summary>Avancerat: värmepump och laddar-id</summary><small>Lämna tomt så väljs första laddaren och värmepumpen på kontot.</small><div id="adv"></div></details></div>
+ <div class="c" id="logoutCard"><button id="logout">Logga ut</button></div>
+</section>
 </main>
+
+<section id="login" class="w" hidden>
+ <div class="c login"><span class="lg" style="margin-bottom:10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
+  <h2>Logga in</h2><small>Samma konto som i Supabase.</small>
+  <form id="loginF"><div class="f"><label for="lEmail">E-post</label><input id="lEmail" type="email" autocomplete="username" required></div>
+  <div class="f"><label for="lPw">Lösenord</label><input id="lPw" type="password" autocomplete="current-password" required></div>
+  <p id="lErr" class="status bad" hidden></p>
+  <button class="pri" style="width:100%;margin-top:14px">Logga in</button></form></div>
+</section>
 
 <nav class="tabs" aria-label="Meny">
  <a href="#hem" data-v="hem"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Hem</a>
@@ -157,9 +190,41 @@ const hourOf = s => +fmtT(s).slice(0,2), minOf = s => +fmtT(s).slice(3);
 const kr = v => v == null ? '–' : v.toFixed(2).replace('.', ',') + ' kr';
 const num = (v, d=1) => v == null ? '–' : v.toFixed(d).replace('.', ',');
 const CAR = ['var(--car1)', 'var(--car2)'];
+// Två lägen: Supabase (config.js sätter window.HEM_CONFIG) eller lokal server (api/).
+const HC = window.HEM_CONFIG;
+const BASE = HC ? HC.url + '/functions/v1/hem-api/' : 'api/';
+const SKEY = 'hem_session';
+let sess = HC ? JSON.parse(localStorage.getItem(SKEY) || 'null') : null;
+async function authReq(grant, body) {
+  const r = await fetch(`${HC.url}/auth/v1/token?grant_type=${grant}`, {method:'POST', headers:{apikey:HC.key, 'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error_description || j.msg || 'Inloggningen misslyckades');
+  sess = {access_token:j.access_token, refresh_token:j.refresh_token, expires_at:Date.now() + j.expires_in*1000};
+  localStorage.setItem(SKEY, JSON.stringify(sess));
+}
+async function token() {
+  if (!sess) throw new Error('login');
+  if (Date.now() > sess.expires_at - 60e3) {
+    try { await authReq('refresh_token', {refresh_token: sess.refresh_token}); }
+    catch { sess = null; localStorage.removeItem(SKEY); throw new Error('login'); }
+  }
+  return sess.access_token;
+}
+async function call(path, opt = {}) {
+  const h = {...(opt.body ? {'Content-Type':'application/json'} : {})};
+  if (HC) { h.Authorization = 'Bearer ' + await token(); h.apikey = HC.key; }
+  const r = await fetch(BASE + path, {...opt, headers:h});
+  if (r.status === 401 && HC) { sess = null; localStorage.removeItem(SKEY); throw new Error('login'); }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || j.detail || `Fel ${r.status}`); }
+  return r;
+}
+const post = (path, b) => call(path, {method:'POST', body:JSON.stringify(b)}).then(r => r.json());
 const API = window.DEMO_API || {
-  status: () => fetch('api/status').then(r => r.json()),
-  settings: b => fetch('api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b)}),
+  status: () => call('status').then(r => r.json()),
+  settings: b => post('settings', b),
+  config: b => post('config', b),
+  secrets: b => post('secrets', b),
+  csv: t => call(`export/${t}.csv`).then(r => r.blob()),
 };
 let D = null;
 
@@ -289,7 +354,6 @@ function renderHistory(d) {
   $('days').innerHTML = h.daily.length ? h.daily.map(x => `<div class="dayrow" data-t="${esc(wd(x.day))}: ${num(x.kwh,1)} kWh · ${num(x.cost_sek,0)} kr · topp ${num(x.max_kw,1)} kW"><span>${esc(wd(x.day))}</span><div class="bar" style="width:${x.kwh/max*100}%"></div><small>${num(x.kwh,0)} kWh</small></div>`).join('') : '<small>Ingen förbrukning loggad ännu.</small>';
   $('days').querySelectorAll('[data-t]').forEach(r => { r.onclick = r.onmousemove = e => { const t = $('tip'); t.textContent = r.dataset.t; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 240) + 'px'; t.style.top = (e.clientY + 12) + 'px'; }; r.onmouseleave = () => $('tip').style.display = 'none'; });
   $('events').innerHTML = h.events.length ? h.events.map(e => `<div class="ev"><small>${fmtT(e.ts)}</small><div><b>${esc(evText(e))}</b><br><small>${esc(e.reason)}</small></div></div>`).join('') : '<small>Inga händelser ännu.</small>';
-  if (window.DEMO_API) $('dlNote').textContent = ' Nedladdning fungerar i den riktiga appen, inte i förhandsvisningen.';
 }
 function render(d) {
   D = d;
@@ -311,10 +375,97 @@ function render(d) {
   $('peaks').innerHTML = d.month_peaks_kw.map(p => `<div>${num(p,1)} kW</div>`).join('') || '<small>Inga toppar ännu denna månad</small>';
   $('tariffS').textContent = `Ungefär ${d.est_power_fee_sek} kr i effektavgift hittills. Effektvakten sänker laddningen först och blockerar sedan elpatronen om timmen riskerar att gå över ${num(tg)} kW.`;
   const e = Object.entries(d.errors || {});
-  $('errs').innerHTML = e.length ? `<div class="err"><b>Något behöver ses över:</b> ${e.map(([k,v]) => `${esc(k)}: ${esc(v)}`).join(' · ')}</div>` : '';
+  const EN = {pulse:'Tibber Pulse', elpriser:'Elpriser', smhi:'SMHI', innetemp:'Innetemperatur', nibe:'Värmepump'};
+  $('errs').innerHTML = e.length ? `<a class="err" href="#installningar" style="display:block;text-decoration:none"><b>Något behöver ses över:</b> ${e.map(([k,v]) => `${esc(EN[k] || D.chargers[k]?.car || k)}: ${esc(v)}`).join(' · ')}</a>` : '';
+  renderSettings(d);
 }
-async function load() { try { render(await API.status()); } catch (e) { $('say').textContent = 'Kunde inte nå hemstyrningen.'; } }
-async function send(b) { await API.settings(b); load(); }
+function showLogin(on) {
+  $('login').hidden = !on;
+  document.querySelector('main').hidden = on; document.querySelector('.tabs').hidden = on; document.querySelector('.top').hidden = on;
+}
+async function load() {
+  try { render(await API.status()); showLogin(false); }
+  catch (e) {
+    if (e.message === 'login') return showLogin(true);
+    $('say').textContent = e.message.startsWith('Kontot') ? e.message : 'Kunde inte nå hemstyrningen.';
+  }
+}
+let toastT;
+function flash(msg, bad) {
+  const t = $('tip'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.style.display = 'block';
+  t.style.left = '50%'; t.style.top = 'auto'; t.style.bottom = '90px'; t.style.transform = 'translateX(-50%)';
+  clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; t.style.transform = ''; t.style.bottom = ''; }, 2600);
+}
+async function send(b) { try { await API.settings(b); } catch (e) { flash(e.message, true); } load(); setTimeout(load, 4000); }
+if (HC) $('loginF').onsubmit = async e => {
+  e.preventDefault(); $('lErr').hidden = true;
+  try { await authReq('password', {email: $('lEmail').value.trim(), password: $('lPw').value}); $('lPw').value = ''; load(); }
+  catch (err) { $('lErr').textContent = err.message === 'Invalid login credentials' ? 'Fel e-post eller lösenord.' : err.message; $('lErr').hidden = false; }
+};
+$('logout').onclick = () => { sess = null; localStorage.removeItem(SKEY); location.hash = '#hem'; showLogin(true); };
+document.addEventListener('click', async e => {
+  const a = e.target.closest('a[data-dl]'); if (!a) return;
+  e.preventDefault();
+  if (window.DEMO_API) return flash('Nedladdning fungerar i den riktiga appen.');
+  try {
+    const url = URL.createObjectURL(await API.csv(a.dataset.dl));
+    const x = document.createElement('a'); x.href = url; x.download = a.dataset.dl + '.csv'; x.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (err) { flash(err.message, true); }
+});
+
+// ---- inställningar ----------------------------------------------------------
+const ACCTS = [
+  ['Tibber Pulse', 'Token skapar du på developer.tibber.com. Hem-id står i samma sida under Explorer.', [['tibber_token','Token','password'], ['tibber_home_id','Hem-id','text']]],
+  ['Zaptec Go', 'Samma inloggning som i Zaptec-appen.', [['zaptec_user','E-post','email'], ['zaptec_password','Lösenord','password']]],
+  ['Charge Amps Halo', 'Inloggning från Charge Amps-appen. API-nyckel får du från Charge Amps support.', [['chargeamps_user','E-post','email'], ['chargeamps_password','Lösenord','password'], ['chargeamps_api_key','API-nyckel','password']]],
+  ['NIBE myUplink', 'Skapa en app på dev.myuplink.com och klistra in id och hemlighet. Styrning kräver myUplink Premium.', [['myuplink_client_id','Klient-id','text'], ['myuplink_client_secret','Klienthemlighet','password']]],
+];
+const field = (id, label, type, val = '', ph = '') => `<div class="f"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off"${type==='number'?' inputmode="decimal" step="any"':''}></div>`;
+function renderSettings(d) {
+  if (document.activeElement && document.activeElement.closest('#v-installningar input')) return; // skriv inte över medan man skriver
+  $('dryCtl').innerHTML = d.config ? seg([['true','Testläge'],['false','Aktiv']], String(d.dry_run), 'dry') : '<small>Ändras i config.yaml på servern.</small>';
+  const sec = d.secrets, cfg = d.config;
+  $('acctCard').hidden = !sec;
+  if (sec) $('accts').innerHTML = ACCTS.map(([name, help, fs], i) => {
+    const done = fs.every(([k]) => sec[k]);
+    return `<div class="grp"><div class="row"><b>${name}</b><span class="${done ? 'ok' : 'm'}">${done ? '✓ Inlagt' : 'Saknas'}</span></div><small>${help}</small>
+      ${fs.map(([k, l, t]) => field('s_' + k, l, t, '', sec[k] ? '•••••• (sparat)' : '')).join('')}
+      <button class="pri" style="margin-top:10px" data-act="saveacct" data-v="${i}">Spara ${name}</button></div>`;
+  }).join('');
+  $('limits').innerHTML = cfg ? field('c_target', 'Mål för effekttoppar (kW)', 'number', cfg.target_kw) + field('c_fuse', 'Huvudsäkring (A)', 'number', cfg.main_fuse_a)
+    + field('c_cap', 'Max laddeffekt för båda bilarna tillsammans (kW)', 'number', cfg.charging_capacity_kw)
+    + field('c_fee', 'Effektavgift (kr per kW och månad)', 'number', cfg.price_per_kw)
+    + '<button class="pri" style="margin-top:10px" data-act="savelim">Spara</button>' : '<small>Ändras i config.yaml på servern.</small>';
+  $('adv').innerHTML = cfg ? cfg.chargers.map(c => field('c_id_' + c.name, `${esc(c.car)} (${esc(c.name)}): laddar-id`, 'text', c.id)).join('')
+    + field('c_dev', 'myUplink enhets-id', 'text', cfg.heatpump.device_id)
+    + field('c_off', 'Parameter för värmeförskjutning', 'text', cfg.heatpump.offset_param)
+    + field('c_in', 'Parameter för innetemperatur (BT50)', 'text', cfg.heatpump.indoor_temp_param)
+    + field('c_add', 'Parameter för elpatron (tomt = styrs inte)', 'text', cfg.heatpump.addition_param)
+    + '<button class="pri" style="margin-top:10px" data-act="saveadv">Spara</button>' : '';
+  $('logoutCard').hidden = !HC;
+}
+async function saveCfg(b, msg) { try { await API.config(b); flash(msg); load(); setTimeout(load, 4000); } catch (e) { flash(e.message, true); } }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if (!b || !D) return;
+  const a = b.dataset.act;
+  if (a === 'dry') {
+    if (b.dataset.v === 'false' && !confirmActive) { confirmActive = true; flash('Tryck på Aktiv igen för att börja styra på riktigt.'); return; }
+    confirmActive = false; saveCfg({dry_run: b.dataset.v === 'true'}, b.dataset.v === 'true' ? 'Testläge på' : 'Styrningen är aktiv');
+  } else if (a === 'saveacct') {
+    const body = {};
+    for (const [k] of ACCTS[+b.dataset.v][2]) { const v = $('s_' + k).value.trim(); if (v) body[k] = v; }
+    if (!Object.keys(body).length) return flash('Fyll i minst ett fält.', true);
+    try { await API.secrets(body); flash('Sparat'); document.activeElement.blur(); load(); setTimeout(load, 6000); } catch (err) { flash(err.message, true); }
+  } else if (a === 'savelim') {
+    document.activeElement.blur();
+    saveCfg({tariff: {target_kw: $('c_target').value, main_fuse_a: $('c_fuse').value, price_per_kw: $('c_fee').value}, charging_capacity_kw: $('c_cap').value}, 'Sparat');
+  } else if (a === 'saveadv') {
+    document.activeElement.blur();
+    saveCfg({chargers: D.config.chargers.map(c => ({name: c.name, id: $('c_id_' + c.name).value})),
+      heatpump: {device_id: $('c_dev').value, offset_param: $('c_off').value, indoor_temp_param: $('c_in').value, addition_param: $('c_add').value}}, 'Sparat');
+  }
+});
+let confirmActive = false;
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b || !D) return;
   const a = b.dataset.act, n = b.dataset.n, v = b.dataset.v;
@@ -327,7 +478,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { const s = e.target.closest('select[data-act=ready]'); if (s) send({ready_by: {[s.dataset.n]: s.value}}); });
 const ro = new ResizeObserver(() => D && chart(D)); ro.observe($('chart'));
-const TITLES = {hem:'Hem', bilar:'Elbilar', varme:'Värmepump', plan:'Plan och pris', historik:'Historik'};
+const TITLES = {hem:'Hem', bilar:'Elbilar', varme:'Värmepump', plan:'Plan och pris', historik:'Historik', installningar:'Inställningar'};
 function route() {
   const v = TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'hem';
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
@@ -335,7 +486,8 @@ function route() {
   $('ttl').textContent = TITLES[v]; $('tip').style.display = 'none'; scrollTo(0, 0);
 }
 addEventListener('hashchange', route); route();
-load(); if (!window.DEMO_API) setInterval(load, 10000);
+if (HC && !sess && !window.DEMO_API) showLogin(true); else load();
+if (!window.DEMO_API) setInterval(() => { if (!HC || sess) load(); }, 15000);
 }
 </script>
 </body>
