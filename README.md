@@ -52,6 +52,12 @@ Fliken Historik i appen visar månadens förbrukning och kostnad, de senaste dyg
 CSV för Excel: `/api/export/energy.csv`, `power.csv`, `prices.csv` och `events.csv`
 (välj period med `?start=2026-12-01&end=2027-01-01`).
 
+## Android-app
+
+Installera appen genom att öppna
+https://github.com/peja01/hemstyrning/releases/latest/download/hemstyrning.apk på telefonen.
+Steg för steg finns i [android/README.md](android/README.md).
+
 ## Kom igång (Raspberry Pi eller annan dator med Docker)
 
 ```bash

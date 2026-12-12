@@ -1,0 +1,69 @@
+# Bygger Android-appen (mappen android/) och lägger APK-filen under Releases.
+# Körs när något i android/ ändras på main, eller manuellt via "Run workflow".
+name: Android-app
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      # Valfritt: egen signeringsnyckel från repo-hemligheterna (se android/README.md).
+      - name: Signeringsnyckel
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "SIGNING_STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=${KEY_ALIAS:-hemstyrning}" >> "$GITHUB_ENV"
+            echo "Signerar med egen nyckel."
+          else
+            echo "Ingen egen nyckel satt, signerar med testnyckeln i android/debug.keystore."
+          fi
+
+      - name: Bygg APK
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+
+      - name: Byt namn
+        run: cp android/app/build/outputs/apk/release/app-release.apk hemstyrning.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hemstyrning-apk
+          path: hemstyrning.apk
+
+      - name: Publicera under Releases
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-v1.0.${{ github.run_number }}"
+          gh release create "$tag" hemstyrning.apk \
+            --target "${{ github.sha }}" \
+            --title "Android-app 1.0.${{ github.run_number }}" \
+            --notes "Ladda ner **hemstyrning.apk** nedan och öppna den på telefonen. Instruktioner: android/README.md" \
+            --latest

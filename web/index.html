@@ -424,7 +424,12 @@ document.addEventListener('click', async e => {
   e.preventDefault();
   if (window.DEMO_API) return flash('Nedladdning fungerar i den riktiga appen.');
   try {
-    const url = URL.createObjectURL(await API.csv(a.dataset.dl));
+    const blob = await API.csv(a.dataset.dl);
+    if (window.HemApp) {  // Android-appen: spara via appen, WebView kan inte ladda ner blob-länkar
+      const b64 = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result.split(',')[1]); fr.readAsDataURL(blob); });
+      HemApp.saveFile(a.dataset.dl + '.csv', 'text/csv', b64); return;
+    }
+    const url = URL.createObjectURL(blob);
     const x = document.createElement('a'); x.href = url; x.download = a.dataset.dl + '.csv'; x.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch (err) { flash(err.message, true); }
 });
