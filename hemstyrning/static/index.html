@@ -25,10 +25,16 @@ body{margin:0;font:15px/1.45 Inter,system-ui,sans-serif;background:var(--bg);col
 .view{display:none;gap:10px}.view.on{display:grid}
 .top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--bg);border-bottom:1px solid var(--bd)}
 .top>*{max-width:none}.top .lg{margin:0}
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
-.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;min-height:52px;border-radius:12px;color:var(--mut);text-decoration:none;font-size:12px;font-weight:600}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;min-height:52px;border-radius:12px;color:var(--mut);text-decoration:none;font-size:11px;font-weight:600}
 .tabs a svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tabs a.on{color:var(--acc);background:var(--soft)}
+.dl{display:flex;flex-wrap:wrap;gap:8px}
+.dayrow{display:grid;grid-template-columns:62px 1fr 70px;align-items:center;gap:8px;padding:5px 0;font-size:14px;cursor:pointer}
+.dayrow .bar{height:18px;border-radius:0 4px 4px 0;background:var(--acc)}
+.dayrow small{text-align:right}
+.ev{display:grid;grid-template-columns:48px 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--bd);font-size:14px}
+.ev:first-child{border-top:0}
 .qrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--bd)}
 .qrow:first-child{border-top:0}.qrow .t{flex:1}.qrow .t b{display:block}.qrow .t small{display:block}
 .c{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px}
@@ -114,6 +120,23 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
   <div style="margin-top:10px"><span class="lb">Snitt av månadens toppar</span><div class="big" id="peakAvg">–</div></div>
   <div class="peaks" id="peaks" style="margin-top:10px"></div></div>
 </section>
+
+<section class="view" id="v-historik">
+ <div class="c"><h2>Den här månaden</h2>
+  <div class="kpis" style="margin-top:8px">
+   <div class="k"><span class="lb">Förbrukning</span><div class="v" id="hKwh">–</div></div>
+   <div class="k"><span class="lb">Spotkostnad</span><div class="v" id="hCost">–</div><small>Exkl. moms, påslag och nät</small></div>
+  </div></div>
+ <div class="c"><h2>Senaste 7 dygnen</h2><small>Förbrukning per dygn. Tryck på en stapel för kostnad och högsta effekt.</small><div id="days" style="margin-top:10px"></div></div>
+ <div class="c"><h2>Senaste händelser</h2><small>Vad appen har skickat till laddarna och värmepumpen.</small><div id="events" style="margin-top:6px"></div></div>
+ <div class="c"><h2>Ladda ner</h2><small>Allt loggas: spotpris per kvart, effekt per minut, förbrukning och kostnad per kvart samt alla styrhändelser. Filerna öppnas i Excel.</small>
+  <div class="dl" style="margin-top:10px">
+   <a class="btnl" href="api/export/energy.csv" download>Förbrukning per kvart</a>
+   <a class="btnl" href="api/export/power.csv" download>Effekt per minut</a>
+   <a class="btnl" href="api/export/prices.csv" download>Elpriser</a>
+   <a class="btnl" href="api/export/events.csv" download>Händelser</a>
+  </div><small id="dlNote"></small></div>
+</section>
 </main>
 
 <nav class="tabs" aria-label="Meny">
@@ -121,6 +144,7 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
  <a href="#bilar" data-v="bilar"><svg viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v3h-3v-2H6v2H3zM7.5 13.5h.01M16.5 13.5h.01"/></svg>Bilar</a>
  <a href="#varme" data-v="varme"><svg viewBox="0 0 24 24"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg>Värme</a>
  <a href="#plan" data-v="plan"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Plan</a>
+ <a href="#historik" data-v="historik"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>Historik</a>
 </nav>
 <div id="tip"></div>
 
@@ -250,9 +274,26 @@ function renderQuick(d) {
     <a class="btnl" href="#varme">Ändra</a></div>`;
   $('quick').innerHTML = cars + heat;
 }
+function evText(e) {
+  const car = D && D.chargers[e.device] ? D.chargers[e.device].car : e.device;
+  if (e.action === 'laddström A') return +e.value > 0 ? `${car} laddar med ${e.value} A` : `${car} pausad`;
+  if (e.action === 'förskjutning') return `Värmepump ${+e.value > 0 ? '+' : ''}${e.value}`;
+  if (e.device === 'elpatron') return `Elpatron ${e.action}`;
+  return `${e.device} ${e.action} ${e.value}`;
+}
+function renderHistory(d) {
+  const h = d.history; if (!h) return;
+  $('hKwh').textContent = num(h.month_kwh, 0) + ' kWh'; $('hCost').textContent = num(h.month_cost_sek, 0) + ' kr';
+  const max = Math.max(1, ...h.daily.map(x => x.kwh));
+  const wd = s => new Date(s + 'T12:00').toLocaleDateString('sv-SE', {weekday:'short', day:'numeric'});
+  $('days').innerHTML = h.daily.length ? h.daily.map(x => `<div class="dayrow" data-t="${esc(wd(x.day))}: ${num(x.kwh,1)} kWh · ${num(x.cost_sek,0)} kr · topp ${num(x.max_kw,1)} kW"><span>${esc(wd(x.day))}</span><div class="bar" style="width:${x.kwh/max*100}%"></div><small>${num(x.kwh,0)} kWh</small></div>`).join('') : '<small>Ingen förbrukning loggad ännu.</small>';
+  $('days').querySelectorAll('[data-t]').forEach(r => { r.onclick = r.onmousemove = e => { const t = $('tip'); t.textContent = r.dataset.t; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 240) + 'px'; t.style.top = (e.clientY + 12) + 'px'; }; r.onmouseleave = () => $('tip').style.display = 'none'; });
+  $('events').innerHTML = h.events.length ? h.events.map(e => `<div class="ev"><small>${fmtT(e.ts)}</small><div><b>${esc(evText(e))}</b><br><small>${esc(e.reason)}</small></div></div>`).join('') : '<small>Inga händelser ännu.</small>';
+  if (window.DEMO_API) $('dlNote').textContent = ' Nedladdning fungerar i den riktiga appen, inte i förhandsvisningen.';
+}
 function render(d) {
   D = d;
-  renderQuick(d);
+  renderQuick(d); renderHistory(d);
   $('dry').textContent = d.dry_run ? 'Testläge' : 'Aktiv';
   $('dry').className = 'pill' + (d.dry_run ? ' warn' : '');
   $('say').textContent = summary(d);
@@ -286,7 +327,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { const s = e.target.closest('select[data-act=ready]'); if (s) send({ready_by: {[s.dataset.n]: s.value}}); });
 const ro = new ResizeObserver(() => D && chart(D)); ro.observe($('chart'));
-const TITLES = {hem:'Hem', bilar:'Elbilar', varme:'Värmepump', plan:'Plan och pris'};
+const TITLES = {hem:'Hem', bilar:'Elbilar', varme:'Värmepump', plan:'Plan och pris', historik:'Historik'};
 function route() {
   const v = TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'hem';
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));

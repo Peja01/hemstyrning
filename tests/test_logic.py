@@ -200,3 +200,40 @@ def test_peak_tight_blocks_addition_and_manual_override():
 def test_comfort_mode_never_lowers_and_warm_house_skips_preheat():
     assert planner.heat_decision(HeatPumpConfig(), _step(-3), 21.5, mode="komfort").offset == 0
     assert planner.heat_decision(HeatPumpConfig(max_indoor_c=23), _step(2), 23.4).offset == 0
+
+
+# ---- riktigt svar från elprisetjustnu.se (SE2, 2026-12-12) -------------------------
+REAL_SE2 = [
+    {"SEK_per_kWh": 0.96513, "EUR_per_kWh": 0.08566, "EXR": 11.266991,
+     "time_start": "2026-12-12T00:00:00+01:00", "time_end": "2026-12-12T00:15:00+01:00"},
+    {"SEK_per_kWh": 0.84412, "EUR_per_kWh": 0.07492, "EXR": 11.266991,
+     "time_start": "2026-12-12T00:15:00+01:00", "time_end": "2026-12-12T00:30:00+01:00"},
+]
+
+
+def test_parse_real_elprisetjustnu_response():
+    s = prices.parse(REAL_SE2)
+    assert s[0].sek_per_kwh == 0.96513 and s[1].start.minute == 15
+    assert s[0].start.utcoffset() == timedelta(hours=1)
+
+
+# ---- loggning ---------------------------------------------------------------------
+def test_history_logs_prices_power_and_quarter_cost(tmp_path):
+    from hemstyrning.history import History
+    h = History(tmp_path / "h.db")
+    h.log_prices("SE2", prices.parse(REAL_SE2))
+    base = datetime(2026, 12, 12, 0, 0, tzinfo=TZ)
+    for s in range(0, 15 * 60 + 1, 10):            # 4 kW i 15 minuter = 1 kWh
+        h.add_reading(base + timedelta(seconds=s), 4000, (6.0, 5.0, 6.5))
+    h.add_reading(base + timedelta(minutes=15, seconds=10), 0)
+    q = h.quarters(base)
+    assert abs(q[0]["kwh"] - 1.0) < 0.01 and abs(q[0]["cost_sek"] - 0.965) < 0.01
+    d = h.daily(base)
+    assert d[0]["day"] == "2026-12-12" and abs(d[0]["max_kw"] - 4.0) < 0.05
+    minutes = h.db.execute("SELECT COUNT(*), AVG(avg_w), AVG(l1_a) FROM power").fetchone()
+    assert minutes[0] >= 15 and abs(minutes[1] - 4000) < 1 and abs(minutes[2] - 6.0) < 0.01
+    h.log_event(base, "Halo", "laddström A", 10, "plan")
+    assert h.events()[0]["device"] == "Halo"
+    csv_text = h.export_csv("energy", "2026-12-12", "2026-12-13")
+    assert csv_text.splitlines()[0] == "start;kwh;avg_kw;sek_per_kwh;cost_sek" and "0,96513" in csv_text
+    assert "SE2" in h.export_csv("prices", "2026", "2027")

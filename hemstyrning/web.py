@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import controller as ctl
 
@@ -39,6 +39,23 @@ def create_app(ctrl: ctl.Controller) -> FastAPI:
     async def replan() -> dict:
         await ctrl.replan()
         return {"ok": True}
+
+    @app.get("/api/history")
+    def history(days: int = 30) -> dict:
+        from datetime import timedelta
+        t = ctl.now()
+        return {"daily": ctrl.history.daily(t - timedelta(days=days)),
+                "quarters": ctrl.history.quarters(t - timedelta(days=1)),
+                "events": ctrl.history.events(100)}
+
+    @app.get("/api/export/{table}.csv")
+    def export(table: str, start: str = "2000-01-01", end: str = "2100-01-01") -> Response:
+        try:
+            text = ctrl.history.export_csv(table, start, end)
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+        return Response("\ufeff" + text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{table}.csv"'})
 
     @app.get("/manifest.webmanifest")
     def manifest() -> FileResponse:

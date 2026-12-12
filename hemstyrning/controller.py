@@ -15,6 +15,7 @@ from . import peakguard, planner
 from .config import Config, _t
 from .devices.chargers import ChargeAmps, Charger, DryRunCharger, Zaptec
 from .devices.heatpump import MyUplink
+from .history import History
 from .sources import prices as price_src
 from .sources import smhi, tibber_pulse
 from .tariff import PeakTracker, counts
@@ -71,6 +72,7 @@ class Controller:
         self.tracker = PeakTracker(cfg.tariff)
         STATE_DIR.mkdir(exist_ok=True)
         self.tracker.load(STATE_DIR / "peaks.json")
+        self.history = History(STATE_DIR / "historik.db")
         self._load_settings()
         self.chargers: dict[str, Charger] = {}
         for c in cfg.chargers:
@@ -139,6 +141,7 @@ class Controller:
         async with httpx.AsyncClient() as client:
             try:
                 self.state.prices = await price_src.fetch_upcoming(client, self.cfg.area, now().date())
+                self.history.log_prices(self.cfg.area, self.state.prices)
                 self.state.errors.pop("prices", None)
             except Exception as e:  # noqa: BLE001
                 self.state.errors["prices"] = str(e)
@@ -207,6 +210,10 @@ class Controller:
             try:
                 await self.chargers[name].set_current(amps)
                 self.state.sent[name] = (amps, t)
+                mode = self.settings.charger_mode.get(name, "auto")
+                why = ("Effektvakten sänkte för att hålla effekttaket" if amps < (prev or 0) and self.wants_charge(name, t)
+                       else {"on": "Du valde Ladda nu", "off": "Du valde Stoppa"}.get(mode, "Enligt planen (billig el)" if amps else "Planen är klar eller dyr period"))
+                self.history.log_event(t, name, "laddström A", amps, why)
                 self.state.errors.pop(name, None)
             except Exception as e:  # noqa: BLE001
                 self.state.errors[name] = str(e)
@@ -235,10 +242,12 @@ class Controller:
             if self.state.heat_offset != self._sent_offset:
                 await self.heatpump.set_point(hp.offset_param, self.state.heat_offset)
                 self._sent_offset = self.state.heat_offset
+                self.history.log_event(now(), "värmepump", "förskjutning", self.state.heat_offset, self.state.heat_reason)
             if hp.addition_param and self.state.addition_on != self._sent_addition:
                 value = hp.addition_on_value if self.state.addition_on else hp.addition_off_value
                 await self.heatpump.set_point(hp.addition_param, value)
                 self._sent_addition = self.state.addition_on
+                self.history.log_event(now(), "elpatron", "tillåten" if self.state.addition_on else "blockerad", value, self.state.heat_reason)
             self.state.errors.pop("nibe", None)
         except Exception as e:  # noqa: BLE001
             self.state.errors["nibe"] = str(e)
@@ -270,6 +279,7 @@ class Controller:
             r.timestamp = r.timestamp.astimezone(TZ)
             self.state.live = r
             self.tracker.add(r.timestamp, r.power_w)
+            self.history.add_reading(r.timestamp, r.power_w, r.currents_a)
 
     async def _save(self) -> None:
         self.tracker.save(STATE_DIR / "peaks.json")
@@ -341,5 +351,18 @@ class Controller:
                 "addition_controlled": bool(hp.addition_param),
                 "plan": [{"start": h.start.isoformat(), "offset": h.offset} for h in s.heat_plan],
             },
+            "history": self.history_summary(t),
             "errors": s.errors,
+        }
+
+    def history_summary(self, t: datetime, days: int = 7) -> dict:
+        from datetime import timedelta
+        start = (t - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        daily = self.history.daily(start)
+        month = self.history.daily(t.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+        return {
+            "daily": daily,
+            "month_kwh": round(sum(d["kwh"] for d in month), 1),
+            "month_cost_sek": round(sum(d["cost_sek"] for d in month)),
+            "events": self.history.events(8),
         }

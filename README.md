@@ -37,6 +37,21 @@ prisskillnaden liten görs inget.
 **Effektmål:** om månaden redan har sina N toppar över målet höjs målet till den lägsta av
 dem, eftersom det inte lönar sig att hålla sig längre ner.
 
+## Loggning
+
+Allt sparas i `data/historik.db` (SQLite):
+
+| Tabell | Innehåll |
+|---|---|
+| `prices` | Alla spotpriser som hämtats, per kvart |
+| `power` | Medeleffekt, maxeffekt och fasströmmar per minut från Pulse |
+| `energy` | Förbrukning per kvart med spotpris och kostnad |
+| `events` | Allt som skickats till laddare, värmepump och elpatron, med orsak |
+
+Fliken Historik i appen visar månadens förbrukning och kostnad, de senaste dygnen och händelser.
+CSV för Excel: `/api/export/energy.csv`, `power.csv`, `prices.csv` och `events.csv`
+(välj period med `?start=2026-12-01&end=2027-01-01`).
+
 ## Kom igång (Raspberry Pi eller annan dator med Docker)
 
 ```bash
