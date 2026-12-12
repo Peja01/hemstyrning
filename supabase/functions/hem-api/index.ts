@@ -1,5 +1,6 @@
 // hem-api: appens API. Kräver inloggning med Supabase Auth och att användaren finns i hem.members.
 import * as L from "../_shared/logic.ts";
+import { fetchHomeId, fetchLive } from "../_shared/sources.ts";
 import { cronKey, effectiveConfig, loadAll, loadSecrets, saveSettings, SECRET_NAMES, type SecretName, setSecret, sql } from "../_shared/db.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
@@ -230,11 +231,25 @@ Deno.serve(async (req) => {
       kick();
       return json({ ok: true });
     }
+    if (req.method === "GET" && path === "/live") {
+      const sec = await loadSecrets();
+      if (!sec.tibber_token) throw new HttpError(400, "Tibber-token saknas");
+      const [st] = await sql`select data->>'tibber_home' as h from hem.state where id = 1`;
+      const homeId = sec.tibber_home_id || st?.h || await fetchHomeId(sec.tibber_token);
+      const r = await fetchLive(sec.tibber_token, homeId, 12000);
+      const { cfg } = await loadAll();
+      return json({ ts: r.timestamp.toISOString(), power_w: r.power_w, currents: r.currents,
+        acc_hour_kwh: r.acc_hour_kwh, acc_day_kwh: r.acc_day_kwh, main_fuse_a: cfg.tariff.main_fuse_a });
+    }
     if (req.method === "GET" && path === "/history") {
       const days = Math.max(1, Math.min(400, Number(u.searchParams.get("days") ?? 30)));
       const now = new Date();
       const q = await sql`select start, kwh, sek_per_kwh, cost_sek from hem.energy where start >= ${new Date(now.getTime() - 86400e3)} order by start`;
       return json({ ...(await history(now, days)), quarters: q, events: await events(100) });
+    }
+    if (req.method === "GET" && path === "/power") {
+      const rows = await sql`select minute, power_w, l1_a, l2_a, l3_a from hem.power where minute >= now() - interval '60 minutes' order by minute`;
+      return json(rows.map((r) => ({ t: new Date(r.minute).toISOString(), w: r.power_w, a: [r.l1_a, r.l2_a, r.l3_a] })));
     }
     if (req.method === "GET" && path === "/secrets") {
       const sec = await loadSecrets();

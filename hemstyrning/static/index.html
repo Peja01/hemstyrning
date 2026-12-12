@@ -85,6 +85,13 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
 #tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 10px;font-size:13px;display:none;z-index:9;box-shadow:0 4px 14px rgb(0 0 0/.12)}
 .peaks{display:flex;gap:8px;flex-wrap:wrap}
 .peaks div{background:var(--in);border:1px solid var(--bd);border-radius:10px;padding:6px 10px;font-weight:700}
+.ph{display:grid;grid-template-columns:28px 1fr 56px;align-items:center;gap:10px;padding:4px 0;font-size:14px}
+.ph .tr{position:relative;height:14px;border-radius:4px;background:var(--soft)}
+.ph .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:0 4px 4px 0;background:var(--acc)}
+.ph .tr i.hi{background:var(--hot)}
+.ph b{text-align:right;font-variant-numeric:tabular-nums}
+#spark svg{display:block;width:100%}#spark text{fill:var(--mut);font-size:11px;font-family:Inter,system-ui,sans-serif}
+@keyframes pulse{50%{opacity:.45}}#liveTag.on{animation:pulse 2s infinite}
 .err{background:var(--bad);color:var(--badt);border-radius:12px;padding:10px 14px;font-size:14px}
 .f{display:grid;gap:4px;margin-top:10px}
 .f label{font-size:13px;font-weight:600}
@@ -119,6 +126,13 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
    <div class="k"><span class="lb">Inne</span><div class="v" id="kIn">–</div><small id="kInS"></small></div>
    <div class="k"><span class="lb">Ute</span><div class="v" id="kOut">–</div><small id="kOutS"></small></div>
   </div>
+ </div>
+ <div class="c" id="liveCard">
+  <div class="row"><h2>Just nu</h2><span class="pill" id="liveTag">Live</span></div>
+  <div class="row" style="align-items:flex-end;margin-top:6px"><div><span class="big" id="lvW">–</span> <b>kW</b></div><small id="lvT"></small></div>
+  <div id="phases" style="margin-top:12px"></div>
+  <div id="spark" style="margin-top:12px"></div>
+  <small id="lvNote">Uppdateras var 5:e sekund medan appen är öppen. Kurvan visar senaste timmen.</small>
  </div>
  <div id="errs"></div>
  <div class="c"><span class="lb">Snabbval</span><div id="quick"></div></div>
@@ -225,6 +239,8 @@ const API = window.DEMO_API || {
   config: b => post('config', b),
   secrets: b => post('secrets', b),
   csv: t => call(`export/${t}.csv`).then(r => r.blob()),
+  live: HC ? () => call('live').then(r => r.json()) : null,
+  power: HC ? () => call('power').then(r => r.json()) : null,
 };
 let D = null;
 
@@ -413,6 +429,56 @@ document.addEventListener('click', async e => {
   } catch (err) { flash(err.message, true); }
 });
 
+// ---- realtid -------------------------------------------------------------------
+let pts = [], liveBusy = false, liveOk = false, powerLoaded = false;
+function addPt(t, w) { const ms = Date.parse(t); if (pts.length && ms <= pts[pts.length-1].ms) return; pts.push({ms, w}); const cut = Date.now() - 3600e3; pts = pts.filter(p => p.ms >= cut); }
+function renderLive(l) {
+  const fuse = l.main_fuse_a || (D && D.config && D.config.main_fuse_a) || 20;
+  $('lvW').textContent = l.power_w == null ? '–' : num(l.power_w/1000, 2);
+  $('lvT').textContent = l.ts ? 'Mätt ' + new Date(l.ts).toLocaleTimeString('sv-SE', {timeZone:'Europe/Stockholm'}) : '';
+  const cur = l.currents || [];
+  $('phases').innerHTML = [0,1,2].map(i => { const a = cur[i]; const pct = a == null ? 0 : Math.min(100, a / fuse * 100);
+    return `<div class="ph" title="L${i+1}: ${a == null ? 'ingen data' : num(a,1) + ' A av ' + fuse + ' A'}"><span class="m">L${i+1}</span><div class="tr"><i class="${pct > 85 ? 'hi' : ''}" style="width:${pct}%"></i></div><b>${a == null ? '–' : num(a,1) + ' A'}</b></div>`; }).join('')
+    + `<small>Staplarna visar strömmen per fas jämfört med huvudsäkringen på ${fuse} A. Röd över 85 %.</small>`;
+  if (l.ts && l.power_w != null) addPt(l.ts, l.power_w);
+  spark();
+}
+function spark() {
+  const el = $('spark'), W = el.clientWidth || 320, H = 90, pl = 34, pb = 16, pr = 6;
+  if (pts.length < 2) { el.innerHTML = ''; return; }
+  const t0 = Date.now() - 3600e3, t1 = Date.now(), max = Math.max(1000, ...pts.map(p => p.w)) * 1.1;
+  const x = ms => pl + (ms - t0) / (t1 - t0) * (W - pl - pr), y = w => (H - pb) - w / max * (H - pb - 4);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.ms).toFixed(1)},${y(p.w).toFixed(1)}`).join('');
+  const st = Math.max(1, Math.ceil(max / 1000 / 3)), ticks = []; for (let v = 0; v * 1000 <= max; v += st) ticks.push(v);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Effekt senaste timmen">
+    ${ticks.map(v => `<line x1="${pl}" x2="${W}" y1="${y(v*1000)}" y2="${y(v*1000)}" stroke="var(--bd)"/><text x="${pl-6}" y="${y(v*1000)+4}" text-anchor="end">${v} kW</text>`).join('')}
+    <path d="${d}L${x(pts[pts.length-1].ms)},${H-pb}L${x(pts[0].ms)},${H-pb}Z" fill="var(--acc)" opacity=".12"/>
+    <path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(pts[pts.length-1].ms)}" cy="${y(pts[pts.length-1].w)}" r="4" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/>
+    <text x="${pl}" y="${H-2}">−60 min</text><text x="${W}" y="${H-2}" text-anchor="end">nu</text></svg>`;
+  const svg = el.firstChild;
+  svg.onmousemove = svg.onclick = e => { const r = svg.getBoundingClientRect(), ms = t0 + ((e.clientX - r.left) / r.width * W - pl) / (W - pl - pr) * (t1 - t0);
+    const p = pts.reduce((a, b) => Math.abs(b.ms - ms) < Math.abs(a.ms - ms) ? b : a); const t = $('tip');
+    t.className = ''; t.textContent = `${new Date(p.ms).toLocaleTimeString('sv-SE', {hour:'2-digit', minute:'2-digit', timeZone:'Europe/Stockholm'})}: ${num(p.w/1000, 2)} kW`;
+    t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 160) + 'px'; t.style.top = (e.clientY + 12) + 'px'; };
+  svg.onmouseleave = () => $('tip').style.display = 'none';
+}
+async function liveTick() {
+  if (liveBusy || document.hidden || !document.querySelector('#v-hem.on') || $('login').hidden === false) return;
+  if (!API.live) { if (D) renderLive({ts: D.time, power_w: D.power_w, currents: D.phase_currents}); return; }
+  liveBusy = true;
+  try {
+    if (!powerLoaded && API.power) { (await API.power()).forEach(p => p.w != null && addPt(p.t, p.w)); powerLoaded = true; }
+    renderLive(await API.live()); liveOk = true; $('liveTag').className = 'pill on'; $('liveTag').textContent = 'Live';
+  } catch (e) {
+    if (e.message === 'login') showLogin(true);
+    $('liveTag').className = 'pill warn'; $('liveTag').textContent = 'Ingen kontakt';
+    if (D && !liveOk) renderLive({ts: D.time, power_w: D.power_w, currents: D.phase_currents});
+  } finally { liveBusy = false; }
+}
+setInterval(liveTick, 5000); document.addEventListener('visibilitychange', liveTick);
+new ResizeObserver(spark).observe($('spark'));
+
 // ---- inställningar ----------------------------------------------------------
 const ACCTS = [
   ['Tibber Pulse', 'Logga in på developer.tibber.com med ditt Tibber-konto och tryck Create token. Hemmet hittas automatiskt.', [['tibber_token','Token','password']]],
@@ -486,7 +552,7 @@ function route() {
   $('ttl').textContent = TITLES[v]; $('tip').style.display = 'none'; scrollTo(0, 0);
 }
 addEventListener('hashchange', route); route();
-if (HC && !sess && !window.DEMO_API) showLogin(true); else load();
+if (HC && !sess && !window.DEMO_API) showLogin(true); else load().then(liveTick);
 if (!window.DEMO_API) setInterval(() => { if (!HC || sess) load(); }, 15000);
 }
 </script>
