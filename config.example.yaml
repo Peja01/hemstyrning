@@ -1,0 +1,44 @@
+# Kopiera till config.yaml och justera. Hemligheter läggs i .env (se .env.example).
+area: SE2
+lat: 63.18          # din position för SMHI-prognosen
+lon: 14.64
+dry_run: true       # sätt till false när du har sett att planen ser rimlig ut
+
+# E.ON:s effektavgift (gäller från 1 sep 2026). Kontrollera mot din faktura
+# eller Mina sidor och justera: fönster, månader, antal toppar och pris.
+tariff:
+  measure_minutes: 60
+  window_start: "06:00"
+  window_end: "22:00"
+  weekdays_only: false
+  months: [11, 12, 1, 2, 3]
+  peaks_per_month: 3
+  one_peak_per_day: true
+  price_per_kw: 60
+  target_kw: 6.0     # försök hålla timmedel under detta inom fönstret
+  main_fuse_a: 20
+
+chargers:
+  - name: Halo
+    type: chargeamps
+    phases: 3
+    min_a: 6
+    max_a: 16
+    priority: 1
+    energy_kwh: 20     # ungefär vad bilen behöver per natt
+    ready_by: "07:00"
+  - name: Zaptec
+    type: zaptec
+    phases: 3
+    min_a: 6
+    max_a: 16
+    priority: 2
+    energy_kwh: 20
+    ready_by: "07:00"
+
+heatpump:
+  type: myuplink
+  offset_param: "47011"   # kör --list-params för att hitta rätt id för din modell
+  min_offset: -3
+  max_offset: 2
+  preheat_below_c: 5

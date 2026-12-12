@@ -1,0 +1,22 @@
+[project]
+name = "hemstyrning"
+version = "0.1.0"
+description = "Styr värmepump och elbilsladdare efter elpris, effekttariff och väder"
+requires-python = ">=3.11"
+dependencies = [
+  "httpx>=0.27",
+  "pyyaml>=6",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "websockets>=13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["hemstyrning*"]

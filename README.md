@@ -1,0 +1,62 @@
+# Hemstyrning
+
+Styr en NIBE-värmepump och två elbilsladdare (Charge Amps Halo och Zaptec Go) efter
+spotpris (SE2), effekttariff (E.ON) och SMHI:s väderprognos. Realtidseffekten kommer
+från Tibber Pulse.
+
+## Så fungerar det
+
+| Del | Vad den gör | Källa |
+|---|---|---|
+| Priser | Hämtar dagens och morgondagens spotpriser (15-minutersperioder) | elprisetjustnu.se, fungerar utan Tibber-avtal |
+| Väder | Temperaturprognos för din position | SMHI SNOW1gv1 |
+| Effekt | Effekt och fasströmmar i realtid | Tibber Pulse (websocket) |
+| Planerare | Väljer billigaste laddperioderna före "klar senast", och värmekurvans förskjutning per period | `planner.py` |
+| Effektvakt | Räknar timmens medeleffekt och sänker eller pausar laddarna så att du håller dig under målet. Tar också hänsyn till huvudsäkringen | `peakguard.py`, `tariff.py` |
+| Enheter | Zaptec Cloud API, Charge Amps eAPI, myUplink API | `devices/` |
+| Webb | Status, prisgraf, plan och knappar för Auto / Ladda nu / Stoppa | http://<pi>:8080 |
+
+**Laddning:** varje laddare får de billigaste perioderna före sin deadline. Perioder inom
+effektfönstret får ett påslag (0,5 kr/kWh) så att natten föredras. "Ladda nu" tvingar på
+laddningen, men effektvakten kan fortfarande sänka strömmen om taket skulle överskridas.
+
+**Värmepump:** billigaste fjärdedelen av perioderna höjer förskjutningen (upp till +2 när det
+är kallare än 5 °C), dyraste fjärdedelen sänker den (−3, men bara −1 under −15 °C). Är
+prisskillnaden liten görs inget.
+
+**Effektmål:** om månaden redan har sina N toppar över målet höjs målet till den lägsta av
+dem, eftersom det inte lönar sig att hålla sig längre ner.
+
+## Kom igång (Raspberry Pi eller annan dator med Docker)
+
+```bash
+cp config.example.yaml config.yaml   # justera position, laddare, tariff
+cp .env.example .env                 # fyll i tokens och lösenord
+docker compose up -d --build
+```
+
+Öppna sedan http://<datorns-ip>:8080. Appen startar i **torrkörning** (`dry_run: true`): den
+räknar och visar allt men skickar inget till enheterna. Sätt `dry_run: false` när planen ser rimlig ut.
+
+### Det här behövs
+
+- **Tibber:** token från developer.tibber.com och ditt home id.
+- **Zaptec:** inloggningen till Zaptec-portalen. Laddaren får inte stå i "stand-alone mode".
+- **Charge Amps:** inloggning plus en API-nyckel som du begär hos Charge Amps support.
+- **myUplink:** skapa en app på dev.myuplink.com. För att skriva till pumpen krävs Premium (Manage).
+  Kör `docker compose run --rm hemstyrning python -m hemstyrning.main --config /config/config.yaml --list-params`
+  för att hitta rätt parameter-id för värmekurvans förskjutning på din modell.
+
+## Att kontrollera
+
+- E.ON:s effektavgift gäller från 1 september 2026, men exakta regler (fönster, månader, antal
+  toppar, pris) behöver bekräftas mot din faktura eller Mina sidor. Allt går att ändra under `tariff:`.
+- Bilarnas laddnivå (Kia Connect, Citroën/Stellantis) är inte inkopplad ännu. Laddbehovet anges
+  som `energy_kwh` per laddare.
+
+## Utveckling
+
+```bash
+pip install -e '.[dev]'
+pytest
+```

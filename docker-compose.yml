@@ -1,0 +1,9 @@
+services:
+  hemstyrning:
+    build: .
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    env_file: .env
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - ./data:/app/data
