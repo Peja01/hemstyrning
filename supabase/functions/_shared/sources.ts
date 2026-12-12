@@ -46,6 +46,19 @@ export function parseLive(m: Record<string, unknown>): Live {
   };
 }
 
+/** Första hemmet med Pulse på kontot (så att hem-id inte behöver anges). */
+export async function fetchHomeId(token: string): Promise<string> {
+  const r = await fetch("https://api.tibber.com/v1-beta/gql", {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": UA },
+    body: JSON.stringify({ query: "{ viewer { homes { id features { realTimeConsumptionEnabled } } } }" }),
+  });
+  if (!r.ok) throw new Error(`Tibber ${r.status}`);
+  const homes: { id: string; features?: { realTimeConsumptionEnabled?: boolean } }[] = (await r.json()).data?.viewer?.homes ?? [];
+  const h = homes.find((x) => x.features?.realTimeConsumptionEnabled) ?? homes[0];
+  if (!h) throw new Error("Hittade inget hem på Tibber-kontot");
+  return h.id;
+}
+
 /** Öppnar Tibbers websocket, väntar på första mätvärdet och stänger. */
 export async function fetchLive(token: string, homeId: string, timeoutMs = 25000): Promise<Live> {
   const r = await fetch("https://api.tibber.com/v1-beta/gql", {

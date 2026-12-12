@@ -1,6 +1,6 @@
 // hem-tick: körs varje minut av pg_cron. Läser Pulse, loggar, planerar, styr laddare och värmepump.
 import * as L from "../_shared/logic.ts";
-import { fetchLive, fetchPrices, fetchSmhi } from "../_shared/sources.ts";
+import { fetchHomeId, fetchLive, fetchPrices, fetchSmhi } from "../_shared/sources.ts";
 import { ChargeAmps, MyUplink, Zaptec } from "../_shared/devices.ts";
 import { cronKey, effectiveConfig, loadAll, loadSecrets, logEvent, saveState, sql } from "../_shared/db.ts";
 
@@ -61,9 +61,11 @@ export async function tick(now = new Date()) {
 
   // 2. Pulse: en mätning per minut
   let live: L.ChargerState[] | null = null;
-  if (sec.tibber_token && sec.tibber_home_id) {
+  if (sec.tibber_token) {
     try {
-      const r = await fetchLive(sec.tibber_token, sec.tibber_home_id);
+      if (state.tibber_token_len !== sec.tibber_token.length) { state.tibber_home = null; state.tibber_token_len = sec.tibber_token.length; }
+      const homeId = sec.tibber_home_id || (state.tibber_home ??= await fetchHomeId(sec.tibber_token));
+      const r = await fetchLive(sec.tibber_token, homeId);
       const minute = new Date(Math.floor(now.getTime() / 60e3) * 60e3);
       await sql`insert into hem.power values (${minute}, ${r.power_w}, ${r.currents[0]}, ${r.currents[1]}, ${r.currents[2]}, ${r.acc_day_kwh}, ${r.acc_hour_kwh})
                 on conflict (minute) do nothing`;
