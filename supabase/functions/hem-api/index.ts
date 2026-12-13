@@ -50,6 +50,39 @@ async function history(now: Date, days: number) {
   };
 }
 
+const n2 = (v: unknown) => (v == null ? null : Math.round(Number(v) * 1000) / 1000);
+
+async function totals(from: Date, to: Date) {
+  const [t] = await sql`select sum(kwh) as kwh, sum(cost_sek) as cost, sum(tibber_cost_sek) as tcost,
+      sum(solar_kwh) as solar, sum(export_kwh) as export, avg(spot_sek_per_kwh) as spot, max(max_w) as max_w,
+      max(kwh) as max_hour_kwh, count(kwh) as hours
+    from hem.hourly where hour >= ${from} and hour < ${to}`;
+  const kwh = n2(t.kwh), cost = n2(t.cost);
+  return { kwh, cost_sek: cost, tibber_cost_sek: n2(t.tcost), solar_kwh: n2(t.solar), export_kwh: n2(t.export),
+    spot_avg: n2(t.spot), paid_avg: kwh && cost != null ? n2(cost / kwh) : null,
+    max_kw: t.max_w == null ? null : n2(Number(t.max_w) / 1000), max_hour_kw: n2(t.max_hour_kwh), hours: Number(t.hours) };
+}
+
+/** Summering för dag, vecka, månad, kvartal, halvår eller år, uppdelad för grafen. */
+async function periodHistory(unit: string, day: string) {
+  if (!L.PERIOD_UNITS.includes(unit as L.PeriodUnit)) throw new HttpError(400, "Okänd period");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, "Ogiltigt datum");
+  const p = L.period(unit as L.PeriodUnit, day), ly = L.yearBefore(p);
+  const rows = await sql`select to_char(date_trunc(${p.bucket}, hour at time zone ${L.TZ}), 'YYYY-MM-DD"T"HH24:MI') as b,
+      sum(kwh) as kwh, sum(cost_sek) as cost, sum(solar_kwh) as solar, sum(export_kwh) as export,
+      avg(spot_sek_per_kwh) as spot, max(max_w) as max_w
+    from hem.hourly where hour >= ${p.from} and hour < ${p.to} group by 1 order by 1`;
+  const [f] = await sql`select min(hour) as h from hem.hourly where kwh is not null or spot_sek_per_kwh is not null or solar_kwh is not null`;
+  return {
+    unit: p.unit, start: p.start, prev: p.prev, next: p.next, bucket: p.bucket, from: p.from, to: p.to,
+    first_day: f?.h ? L.local(new Date(f.h)).date : null,
+    totals: await totals(p.from, p.to),
+    last_year: { start: ly.start, ...(await totals(ly.from, ly.to)) },
+    buckets: rows.map((r) => ({ t: r.b, kwh: n2(r.kwh), cost_sek: n2(r.cost), solar_kwh: n2(r.solar), export_kwh: n2(r.export),
+      spot: n2(r.spot), max_kw: r.max_w == null ? null : n2(Number(r.max_w) / 1000) })),
+  };
+}
+
 async function events(limit: number) {
   return await sql`select ts, device, action, value, reason from hem.events order by ts desc limit ${limit}`;
 }
@@ -74,6 +107,8 @@ async function status() {
     tick_at: s.tick_at ?? null,
     power_w: fresh ? s.live.power_w : null,
     phase_currents: fresh ? s.live.currents : null,
+    solar: s.solar && now.getTime() - Date.parse(s.solar.ts) < 20 * 60e3 ? s.solar : null,
+    history_import: { tibber: s.tibber_back ?? null, prices: s.price_back ?? null },
     price_now: priceNow == null ? null : Number(priceNow),
     period: {
       counts: p.counts ?? false,
@@ -192,6 +227,8 @@ const EXPORTS: Record<string, [string, string]> = {
   prices: ["start", `area, start, "end", sek_per_kwh`],
   power: ["minute", "minute, power_w, l1_a, l2_a, l3_a, acc_day_kwh, acc_hour_kwh"],
   energy: ["start", "start, kwh, sek_per_kwh, cost_sek"],
+  hourly: ["hour", "hour, kwh, cost_sek, tibber_cost_sek, spot_sek_per_kwh, max_w, avg_w, solar_kwh, export_kwh, src"],
+  solar: ["ts", "ts, pv_w, today_kwh, today_export_kwh"],
   events: ["ts", "ts, device, action, value, reason"],
 };
 
@@ -246,6 +283,9 @@ Deno.serve(async (req) => {
       const now = new Date();
       const q = await sql`select start, kwh, sek_per_kwh, cost_sek from hem.energy where start >= ${new Date(now.getTime() - 86400e3)} order by start`;
       return json({ ...(await history(now, days)), quarters: q, events: await events(100) });
+    }
+    if (req.method === "GET" && path === "/period") {
+      return json(await periodHistory(u.searchParams.get("unit") ?? "month", u.searchParams.get("date") ?? L.local(new Date()).date));
     }
     if (req.method === "GET" && path === "/power") {
       const rows = await sql`select minute, power_w, l1_a, l2_a, l3_a from hem.power where minute >= now() - interval '60 minutes' order by minute`;

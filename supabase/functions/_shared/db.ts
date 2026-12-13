@@ -7,7 +7,7 @@ export const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, 
 export const SECRET_NAMES = [
   "tibber_token", "tibber_home_id", "zaptec_user", "zaptec_password",
   "chargeamps_user", "chargeamps_password", "chargeamps_api_key",
-  "myuplink_client_id", "myuplink_client_secret",
+  "myuplink_client_id", "myuplink_client_secret", "saj_user", "saj_password",
 ] as const;
 export type SecretName = typeof SECRET_NAMES[number];
 

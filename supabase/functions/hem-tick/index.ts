@@ -1,6 +1,7 @@
 // hem-tick: körs varje minut av pg_cron. Läser Pulse, loggar, planerar, styr laddare och värmepump.
 import * as L from "../_shared/logic.ts";
-import { fetchHomeId, fetchLive, fetchPrices, fetchSmhi } from "../_shared/sources.ts";
+import { fetchHomeId, fetchLive, fetchPrices, fetchPricesDay, fetchSmhi, fetchTibberHistory, type TibberHour } from "../_shared/sources.ts";
+import { Saj } from "../_shared/saj.ts";
 import { ChargeAmps, MyUplink, Zaptec } from "../_shared/devices.ts";
 import { cronKey, effectiveConfig, loadAll, loadSecrets, logEvent, saveState, sql } from "../_shared/db.ts";
 
@@ -26,6 +27,53 @@ async function lock(): Promise<boolean> {
   const r = await sql`update hem.state set data = data || jsonb_build_object('lock_until', now() + interval '100 seconds')
     where id = 1 and coalesce((data->>'lock_until')::timestamptz, '-infinity') < now() returning id`;
   return r.length > 0;
+}
+
+const PRICES_FROM = "2022-11-01"; // elprisetjustnu.se har priser från november 2022
+
+async function saveTibberHours(rows: TibberHour[]) {
+  if (!rows.length) return;
+  await sql`insert into hem.hourly ${sql(rows.map((r) => ({ hour: r.from, kwh: r.kwh, tibber_cost_sek: r.cost, export_kwh: r.export_kwh,
+      src: r.kwh == null ? null : "tibber" })))}
+    on conflict (hour) do update set kwh = coalesce(excluded.kwh, hem.hourly.kwh),
+      tibber_cost_sek = coalesce(excluded.tibber_cost_sek, hem.hourly.tibber_cost_sek),
+      export_kwh = coalesce(excluded.export_kwh, hem.hourly.export_kwh),
+      src = coalesce(excluded.src, hem.hourly.src)`;
+  await sql`select hem.rollup(${rows[0].from}, ${new Date(rows[rows.length - 1].from.getTime() + 3600e3)})`;
+}
+
+const prevDay = (day: string) => { const [y, m, d] = day.split("-").map(Number); return L.local(L.fromLocal(y, m, d - 1, 12, 0)).date; };
+
+export async function historyStep(state: Record<string, any>, token: string | undefined, homeId: string | undefined, area: string, now: Date) {
+  const l = L.local(now);
+  if (token && homeId) {
+    if (state.tibber_back !== "klar") {
+      // Bakåt en månad i taget tills Tibber inte har mer
+      const rows = await fetchTibberHistory(token, homeId, state.tibber_back ? new Date(state.tibber_back) : undefined);
+      const withKwh = rows.filter((r) => r.kwh != null);
+      await saveTibberHours(rows);
+      state.tibber_back = withKwh.length ? rows[0].from.toISOString() : "klar";
+    } else if (state.tibber_daily !== l.date && l.h >= 3) {
+      // Varje natt: senaste månadens mätardata (rättar egna mätningar)
+      await saveTibberHours(await fetchTibberHistory(token, homeId));
+      state.tibber_daily = l.date;
+    }
+  }
+  if (state.price_back !== "klar") {
+    let day = state.price_back as string | undefined;
+    if (!day) {
+      const [r] = await sql`select min(hour) as h from hem.hourly where spot_sek_per_kwh is not null`;
+      day = prevDay(r?.h ? L.local(new Date(r.h)).date : l.date);
+    }
+    if (day < PRICES_FROM) { state.price_back = "klar"; return; }
+    const p = await fetchPricesDay(area, day);
+    if (p.length) {
+      await sql`insert into hem.prices ${sql(p.map((s) => ({ area, start: s.start, end: s.end, sek_per_kwh: s.sek })))}
+                on conflict (area, start) do nothing`;
+      await sql`select hem.rollup(${p[0].start}, ${p[p.length - 1].end})`;
+    }
+    state.price_back = prevDay(day);
+  }
 }
 
 export async function tick(now = new Date()) {
@@ -86,6 +134,18 @@ export async function tick(now = new Date()) {
       live = [];
     } catch (e) { errors.pulse = String(e); }
   } else errors.pulse = "Tibber-token saknas";
+
+  // 2b. Solceller (SAJ Elekeeper) var 5:e minut
+  if (sec.saj_user && sec.saj_password && (l.mi % 5 === 0 || !state.solar)) {
+    const saj = new Saj(sec.saj_user, sec.saj_password, state.saj ?? null);
+    try {
+      const s = await saj.solarNow();
+      const ts = new Date(Math.floor(now.getTime() / 60e3) * 60e3);
+      await sql`insert into hem.solar values (${ts}, ${s.pv_w}, ${s.today_kwh}, ${s.today_export_kwh}) on conflict (ts) do nothing`;
+      state.solar = { ts: ts.toISOString(), pv_w: s.pv_w, today_kwh: s.today_kwh };
+    } catch (e) { errors.sol = String(e); }
+    state.saj = saj.s;
+  } else if (!sec.saj_user) { state.solar = null; state.saj = null; }
 
   // 3. Effekttoppar och aktuell period
   const periods = await periodsThisMonth(cfg.tariff, now);
@@ -169,6 +229,10 @@ export async function tick(now = new Date()) {
       }
     } catch (e) { errors.nibe = String(e); }
   }
+
+  // 6. Historik: Tibbers mätardata och äldre spotpriser, en bit per körning
+  try { await historyStep(state, sec.tibber_token, sec.tibber_home_id || state.tibber_home, cfg.area, now); }
+  catch (e) { errors.historik = String(e); }
 
   state.errors = errors;
   state.tick_at = now.toISOString();
