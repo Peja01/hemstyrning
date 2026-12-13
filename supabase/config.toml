@@ -1,0 +1,8 @@
+# Minsta möjliga konfiguration för Supabase CLI (används av .github/workflows/supabase.yml).
+project_id = "hemstyrning"
+
+[functions.hem-tick]
+verify_jwt = false
+
+[functions.hem-api]
+verify_jwt = false
