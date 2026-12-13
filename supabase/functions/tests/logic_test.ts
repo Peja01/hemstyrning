@@ -93,3 +93,45 @@ Deno.test("innetemperatur och elpatron", () => {
   assertEquals(L.heatDecision(HP, step(-3), 21.5, "komfort").offset, 0);
   assertEquals(L.heatDecision(HP, step(2), 23.4).offset, 0);
 });
+
+// ---- elbilar via Tibber Data API ----
+const CAR_JSON = { id: "dev-1", externalId: "kia:KNAC381AFR5012345", info: { name: "", brand: "Kia", model: "EV6" },
+  capabilities: [
+    { id: "storage.stateOfCharge", value: 42, unit: "%" }, { id: "storage.targetStateOfCharge", value: "80", unit: "%" },
+    { id: "range.remaining", value: 210000, unit: "m" }, { id: "connector.status", value: "connected" },
+    { id: "charging.status", value: "idle" }] };
+
+Deno.test("bil från Tibber Data API tolkas", () => {
+  const c = L.parseVehicle(CAR_JSON);
+  assertEquals([c.id, c.brand, c.model, c.vin, c.soc, c.target_soc, c.range_km, c.plug, c.charging],
+    ["dev-1", "Kia", "EV6", "KNAC381AFR5012345", 42, 80, 210, "connected", "idle"]);
+  assertEquals(L.parseVehicle({ id: "x", capabilities: [] }).soc, null);
+});
+
+Deno.test("bilar kopplas till rätt laddare och behovet räknas från batterinivån", () => {
+  const now = at(14, 18);
+  const kia = L.parseVehicle(CAR_JSON, now);
+  const c4 = L.parseVehicle({ id: "dev-2", info: { brand: "Citroën", model: "ë-C4" },
+    capabilities: [{ id: "storage.stateOfCharge", value: 70 }] }, now);
+  const halo = { ...ch("Halo", "chargeamps", 1, 20), car: "Kia EV6" }, zap = { ...ch("Zaptec", "zaptec", 2, 20), car: "Citroën ë-C4" };
+  const m = L.matchCars([halo, zap], [c4, kia]);
+  assertEquals([m.Halo?.id, m.Zaptec?.id], ["dev-1", "dev-2"]);
+  // valt id vinner över namnet
+  assertEquals(L.matchCars([{ ...halo, vehicle: "dev-2" }, zap], [c4, kia]).Halo?.id, "dev-2");
+  assertEquals(L.batteryKwh(halo, kia), 77);
+  assertEquals(L.batteryKwh(zap, c4), 50);
+  const need = L.energyNeeds([halo, zap], { target_soc: { Zaptec: 60 } }, m, now);
+  assertAlmostEquals(need.Halo, (80 - 42) / 100 * 77 / 0.9, 0.1);
+  assertEquals(need.Zaptec, 0);  // redan över målet
+  // gammal batterinivå: använd inställt värde
+  const old = L.energyNeeds([halo], { energy_kwh: { Halo: 15 } }, m, new Date(now.getTime() + 13 * 3600e3));
+  assertEquals(old.Halo, 15);
+  // planen laddar 0 kWh när bilen redan är full
+  const plan = L.planChargingAll([zap], dayPrices(at(14, 22), PR), T, at(14, 21), 11, null, need);
+  assertEquals(Object.keys(plan.Zaptec.kw).length, 0);
+});
+
+Deno.test("PKCE-utmaning (SHA-256, base64url)", async () => {
+  const { pkceChallenge } = await import("../_shared/vehicles.ts");
+  assertEquals(await pkceChallenge("dBjftJeZ4CVP-mJ92K9qA7d1Wf8QQHr5FHm1-7m8D2c"), "ClnxhgLuGD6ZvbBjCIp7-5tJ6zAq-s8Jkh-psH0O7sw");
+});
