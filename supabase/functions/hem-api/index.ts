@@ -52,15 +52,23 @@ async function history(now: Date, days: number) {
 
 const n2 = (v: unknown) => (v == null ? null : Math.round(Number(v) * 1000) / 1000);
 
+/** Besparing av att flytta förbrukning: samma kWh till periodens snittpris minus faktisk spotkostnad. */
+function saving(r: Record<string, unknown>) {
+  if (r.kwh_p == null || r.spot_k == null || r.cost_p == null) return { saving_sek: null, saving_pct: null };
+  const flat = Number(r.kwh_p) * Number(r.spot_k), sav = flat - Number(r.cost_p);
+  return { saving_sek: n2(sav), saving_pct: flat > 0 ? n2(sav / flat * 100) : null };
+}
+
 async function totals(from: Date, to: Date) {
   const [t] = await sql`select sum(kwh) as kwh, sum(cost_sek) as cost, sum(tibber_cost_sek) as tcost,
       sum(solar_kwh) as solar, sum(export_kwh) as export, avg(spot_sek_per_kwh) as spot, max(max_w) as max_w,
-      max(kwh) as max_hour_kwh, count(kwh) as hours
+      max(kwh) as max_hour_kwh, count(kwh) as hours, sum(kwh) filter (where spot_sek_per_kwh is not null) as kwh_p,
+      sum(kwh * spot_sek_per_kwh) as cost_p, avg(spot_sek_per_kwh) filter (where kwh is not null) as spot_k
     from hem.hourly where hour >= ${from} and hour < ${to}`;
   const kwh = n2(t.kwh), cost = n2(t.cost);
   return { kwh, cost_sek: cost, tibber_cost_sek: n2(t.tcost), solar_kwh: n2(t.solar), export_kwh: n2(t.export),
     spot_avg: n2(t.spot), paid_avg: kwh && cost != null ? n2(cost / kwh) : null,
-    max_kw: t.max_w == null ? null : n2(Number(t.max_w) / 1000), max_hour_kw: n2(t.max_hour_kwh), hours: Number(t.hours) };
+    max_kw: t.max_w == null ? null : n2(Number(t.max_w) / 1000), max_hour_kw: n2(t.max_hour_kwh), hours: Number(t.hours), ...saving(t) };
 }
 
 /** Summering för dag, vecka, månad, kvartal, halvår eller år, uppdelad för grafen. */
@@ -70,7 +78,8 @@ async function periodHistory(unit: string, day: string) {
   const p = L.period(unit as L.PeriodUnit, day), ly = L.yearBefore(p);
   const rows = await sql`select to_char(date_trunc(${p.bucket}, hour at time zone ${L.TZ}), 'YYYY-MM-DD"T"HH24:MI') as b,
       sum(kwh) as kwh, sum(cost_sek) as cost, sum(solar_kwh) as solar, sum(export_kwh) as export,
-      avg(spot_sek_per_kwh) as spot, max(max_w) as max_w
+      avg(spot_sek_per_kwh) as spot, max(max_w) as max_w, sum(kwh) filter (where spot_sek_per_kwh is not null) as kwh_p,
+      sum(kwh * spot_sek_per_kwh) as cost_p, avg(spot_sek_per_kwh) filter (where kwh is not null) as spot_k
     from hem.hourly where hour >= ${p.from} and hour < ${p.to} group by 1 order by 1`;
   const [f] = await sql`select min(hour) as h from hem.hourly where kwh is not null or spot_sek_per_kwh is not null or solar_kwh is not null`;
   return {
@@ -79,7 +88,7 @@ async function periodHistory(unit: string, day: string) {
     totals: await totals(p.from, p.to),
     last_year: { start: ly.start, ...(await totals(ly.from, ly.to)) },
     buckets: rows.map((r) => ({ t: r.b, kwh: n2(r.kwh), cost_sek: n2(r.cost), solar_kwh: n2(r.solar), export_kwh: n2(r.export),
-      spot: n2(r.spot), max_kw: r.max_w == null ? null : n2(Number(r.max_w) / 1000) })),
+      spot: n2(r.spot), max_kw: r.max_w == null ? null : n2(Number(r.max_w) / 1000), ...saving(r) })),
   };
 }
 

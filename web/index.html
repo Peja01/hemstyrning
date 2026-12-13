@@ -169,6 +169,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
    <div class="k"><span class="lb">Spotkostnad</span><div class="v" id="hCost">–</div><small id="hCostS"></small></div>
    <div class="k"><span class="lb">Snittpris spot</span><div class="v" id="hSpot">–</div><small id="hSpotS"></small></div>
    <div class="k"><span class="lb">Solproduktion</span><div class="v" id="hSolar">–</div><small id="hSolarS"></small></div>
+   <div class="k" style="grid-column:1/-1"><span class="lb">Besparing av flyttad förbrukning</span><div class="v" id="hSave">–</div><small id="hSaveS"></small></div>
   </div>
   <div id="hChart" style="margin-top:14px"></div>
   <div class="legend"><span><i style="background:var(--car1)"></i>Köpt el</span><span id="hLegSol"><i style="background:var(--car2)"></i>Solproduktion</span></div>
@@ -655,18 +656,22 @@ function renderPeriod() {
   $('hSpotS').textContent = t.paid_avg != null ? `Din förbrukning: ${num(t.paid_avg * 100, 0)} öre/kWh` : '';
   $('hSolar').textContent = t.solar_kwh == null ? '–' : num(t.solar_kwh, t.solar_kwh < 100 ? 1 : 0) + ' kWh';
   $('hSolarS').textContent = t.export_kwh != null ? `Såld el ${num(t.export_kwh, t.export_kwh < 100 ? 1 : 0)} kWh` : (t.solar_kwh == null ? 'Lägg in SAJ under Inställningar' : '');
+  const sv = t.saving_sek;
+  $('hSave').textContent = sv == null ? '–' : (sv < 0 ? '−' : '') + num(Math.abs(sv), Math.abs(sv) < 10 ? 1 : 0) + ' kr';
+  $('hSaveS').textContent = sv == null ? 'Räknas när det finns förbrukning och spotpris för perioden.'
+    : `${sv >= 0 ? 'Billigare' : 'Dyrare'} än om samma kWh hade köpts till periodens snittpris (${num(Math.abs(t.saving_pct), 0)} %). Med moms ${num(Math.abs(sv) * 1.25, 0)} kr. Spotpris, exkl. effektavgift.`;
   const keys = bucketKeys(p), by = f => new Map(p.buckets.map(b => [b.t, b[f]]));
-  const kwh = by('kwh'), sol = by('solar_kwh'), spot = by('spot'), cost = by('cost_sek'), exp = by('export_kwh'), mx = by('max_kw');
+  const kwh = by('kwh'), sol = by('solar_kwh'), spot = by('spot'), cost = by('cost_sek'), exp = by('export_kwh'), mx = by('max_kw'), sav = by('saving_sek');
   const hasSol = p.buckets.some(b => b.solar_kwh != null);
   $('hLegSol').hidden = !hasSol;
   const tip = k => `<b>${esc(bucketLong(p, k))}</b><br>Köpt ${num(kwh.get(k), 1)} kWh · ${num(cost.get(k), 0)} kr`
     + (hasSol ? `<br>Sol ${num(sol.get(k), 1)} kWh` + (exp.get(k) != null ? ` · såld ${num(exp.get(k), 1)} kWh` : '') : '')
-    + (spot.get(k) != null ? `<br>Spot ${num(spot.get(k) * 100, 0)} öre/kWh` : '') + (mx.get(k) != null ? ` · topp ${num(mx.get(k), 1)} kW` : '');
+    + (spot.get(k) != null ? `<br>Spot ${num(spot.get(k) * 100, 0)} öre/kWh` : '') + (mx.get(k) != null ? ` · topp ${num(mx.get(k), 1)} kW` : '') + (sav.get(k) != null ? `<br>Besparing ${num(sav.get(k), 1)} kr` : '');
   barChart($('hChart'), keys, [{get: k => kwh.get(k), color: 'var(--car1)'}, ...(hasSol ? [{get: k => sol.get(k), color: 'var(--car2)'}] : [])], p, tip, 'kWh per stapel');
   barChart($('hPrice'), keys, [{get: k => spot.get(k), color: 'var(--acc)'}], p, tip, 'Spotpris');
   const rows = keys.filter(k => kwh.get(k) != null || spot.get(k) != null || sol.get(k) != null);
-  $('hTable').innerHTML = rows.length ? `<table class="tbl"><tr><th></th><th>Köpt kWh</th>${hasSol ? '<th>Sol kWh</th>' : ''}<th>Kostnad kr</th><th>Spot öre</th><th>Topp kW</th></tr>`
-    + rows.map(k => `<tr><td>${esc(bucketLong(p, k))}</td><td>${num(kwh.get(k), 1)}</td>${hasSol ? `<td>${num(sol.get(k), 1)}</td>` : ''}<td>${num(cost.get(k), 0)}</td><td>${spot.get(k) == null ? '–' : num(spot.get(k) * 100, 0)}</td><td>${num(mx.get(k), 1)}</td></tr>`).join('') + '</table>' : '<small>Ingen data för perioden.</small>';
+  $('hTable').innerHTML = rows.length ? `<table class="tbl"><tr><th></th><th>Köpt kWh</th>${hasSol ? '<th>Sol kWh</th>' : ''}<th>Kostnad kr</th><th>Spot öre</th><th>Topp kW</th><th>Sparat kr</th></tr>`
+    + rows.map(k => `<tr><td>${esc(bucketLong(p, k))}</td><td>${num(kwh.get(k), 1)}</td>${hasSol ? `<td>${num(sol.get(k), 1)}</td>` : ''}<td>${num(cost.get(k), 0)}</td><td>${spot.get(k) == null ? '–' : num(spot.get(k) * 100, 0)}</td><td>${num(mx.get(k), 1)}</td><td>${num(sav.get(k), 1)}</td></tr>`).join('') + '</table>' : '<small>Ingen data för perioden.</small>';
   const imp = HIST.imp || {}, notes = [];
   if (imp.tibber && imp.tibber !== 'klar') notes.push(`Hämtar äldre förbrukning från Tibber, är nu nere på ${MONL[+imp.tibber.slice(5,7) - 1]} ${imp.tibber.slice(0,4)}.`);
   if (imp.prices && imp.prices !== 'klar') notes.push(`Hämtar äldre spotpriser, är nu nere på ${imp.prices}.`);
