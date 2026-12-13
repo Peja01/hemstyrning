@@ -73,6 +73,7 @@ async function status() {
     area: cfg.area,
     tick_at: s.tick_at ?? null,
     power_w: fresh ? s.live.power_w : null,
+    export_w: fresh ? s.live.export_w ?? 0 : null,
     phase_currents: fresh ? s.live.currents : null,
     price_now: priceNow == null ? null : Number(priceNow),
     period: {
@@ -122,7 +123,7 @@ async function status() {
     secrets: Object.fromEntries(SECRET_NAMES.map((n) => [n, !!sec[n]])),
     config: {
       target_kw: raw.tariff.target_kw, main_fuse_a: raw.tariff.main_fuse_a, price_per_kw: raw.tariff.price_per_kw,
-      charging_capacity_kw: raw.charging_capacity_kw,
+      charging_capacity_kw: raw.charging_capacity_kw, solar_charging: raw.solar_charging !== false,
       chargers: raw.chargers.map((c) => ({ name: c.name, car: c.car ?? c.name, id: c.id ?? "" })),
       heatpump: { device_id: raw.heatpump.device_id ?? "", offset_param: raw.heatpump.offset_param,
         indoor_temp_param: raw.heatpump.indoor_temp_param, addition_param: raw.heatpump.addition_param },
@@ -163,6 +164,7 @@ async function updateSettings(data: Record<string, unknown>) {
 async function updateConfig(data: Record<string, unknown>) {
   const { cfg } = await loadAll();
   if (typeof data.dry_run === "boolean") cfg.dry_run = data.dry_run;
+  if (typeof data.solar_charging === "boolean") cfg.solar_charging = data.solar_charging;
   const num = (v: unknown, lo: number, hi: number) => {
     const x = Number(v);
     if (!Number.isFinite(x) || x < lo || x > hi) throw new HttpError(400, `Värdet ska vara mellan ${lo} och ${hi}`);
@@ -238,7 +240,7 @@ Deno.serve(async (req) => {
       const homeId = sec.tibber_home_id || st?.h || await fetchHomeId(sec.tibber_token);
       const r = await fetchLive(sec.tibber_token, homeId, 12000);
       const { cfg } = await loadAll();
-      return json({ ts: r.timestamp.toISOString(), power_w: r.power_w, currents: r.currents,
+      return json({ ts: r.timestamp.toISOString(), power_w: r.power_w, export_w: r.export_w, currents: r.currents,
         acc_hour_kwh: r.acc_hour_kwh, acc_day_kwh: r.acc_day_kwh, main_fuse_a: cfg.tariff.main_fuse_a });
     }
     if (req.method === "GET" && path === "/history") {

@@ -30,17 +30,17 @@ export async function fetchSmhi(lat: number, lon: number): Promise<WeatherPoint[
 }
 
 export interface Live {
-  timestamp: Date; power_w: number; acc_day_kwh: number | null; acc_hour_kwh: number | null;
+  timestamp: Date; power_w: number; export_w: number; acc_day_kwh: number | null; acc_hour_kwh: number | null;
   currents: (number | null)[];
 }
 const UA = "hemstyrning/0.5";
 const SUB = `subscription($homeId: ID!) { liveMeasurement(homeId: $homeId) {
-  timestamp power accumulatedConsumption accumulatedConsumptionLastHour currentL1 currentL2 currentL3 } }`;
+  timestamp power powerProduction accumulatedConsumption accumulatedConsumptionLastHour currentL1 currentL2 currentL3 } }`;
 
 export function parseLive(m: Record<string, unknown>): Live {
   const n = (v: unknown) => (v == null ? null : Number(v));
   return {
-    timestamp: new Date(String(m.timestamp)), power_w: Number(m.power ?? 0),
+    timestamp: new Date(String(m.timestamp)), power_w: Number(m.power ?? 0), export_w: Number(m.powerProduction ?? 0),
     acc_day_kwh: n(m.accumulatedConsumption), acc_hour_kwh: n(m.accumulatedConsumptionLastHour),
     currents: [n(m.currentL1), n(m.currentL2), n(m.currentL3)],
   };

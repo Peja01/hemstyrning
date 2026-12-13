@@ -12,7 +12,8 @@ från Tibber Pulse.
 | Väder | Temperaturprognos för din position | SMHI SNOW1gv1 |
 | Effekt | Effekt och fasströmmar i realtid | Tibber Pulse (websocket) |
 | Planerare | Väljer billigaste laddperioderna före "klar senast", och värmekurvans förskjutning per period | `planner.py` |
-| Effektvakt | Räknar timmens medeleffekt och sänker eller pausar laddarna så att du håller dig under målet. Tar också hänsyn till huvudsäkringen | `peakguard.py`, `tariff.py` |
+| Effektvakt | Räknar timmens medeleffekt och sänker eller pausar laddarna så att du håller dig under målet. Tar också hänsyn till huvudsäkringen, som bara gäller strömmen från nätet: när solen producerar får laddarna dra mer, och de stryps nästa minut om nätströmmen på någon fas går över säkringen | `peakguard.py`, `tariff.py` |
+| Solladdning | Laddar bilarna på solöverskott även utanför planen (`solar_charging`, på som standard). Startar när överskottet räcker till minsta laddström och slutar när det är under hälften | `_shared/logic.ts` |
 | Enheter | Zaptec Cloud API, Charge Amps eAPI, myUplink API | `devices/` |
 | Webb | Status, prisgraf, plan och knappar för Auto / Ladda nu / Stoppa | http://<pi>:8080 |
 

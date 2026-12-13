@@ -40,9 +40,23 @@ def charger_budget_w(
     return max(0.0, allowed_w - base_w)
 
 
-def fuse_headroom_a(fuse_a: int, phase_currents: tuple, chargers_a: float, margin_a: float = 1.0) -> float | None:
-    """Hur många ampere laddarna får ta per fas utan att huvudsäkringen överskrids."""
+EXPORT_VOLT = 250.0  # hellre för hög: då antas faserna köpa mer än de gör
+
+
+def phase_import_a(phase_currents: tuple, export_w: float = 0.0) -> list[float]:
+    """Övre gräns för nätström in per fas. Pulse mäter utan riktning, men när den visar export
+    kan högst summa(ström) - export/U vara köp. Solel innanför säkringen ger alltså mer utrymme."""
     known = [c for c in phase_currents if c is not None]
+    if not known or export_w <= 0 or any(c < 0 for c in known):
+        return known
+    bound = max(0.0, sum(known) - export_w / EXPORT_VOLT)
+    return [min(c, bound) for c in known]
+
+
+def fuse_headroom_a(fuse_a: int, phase_currents: tuple, chargers_a: float, margin_a: float = 1.0,
+                    export_w: float = 0.0) -> float | None:
+    """Hur många ampere laddarna får ta per fas utan att nätströmmen går över huvudsäkringen."""
+    known = phase_import_a(phase_currents, export_w)
     if not known:
         return None
     base = max(known) - chargers_a
