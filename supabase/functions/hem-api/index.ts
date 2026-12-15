@@ -145,6 +145,21 @@ async function status() {
   };
 }
 
+async function chat(limit: number) {
+  const rows = await sql`select id, ts, author, text, status, link from hem.chat order by id desc limit ${limit}`;
+  return rows.reverse().map((r) => ({ id: Number(r.id), ts: new Date(r.ts).toISOString(), author: r.author,
+    text: r.text, status: r.status, link: r.link }));
+}
+
+async function addChat(userId: string, data: Record<string, unknown>) {
+  const text = typeof data.text === "string" ? data.text.trim() : "";
+  if (!text) throw new HttpError(400, "Skriv något först");
+  if (text.length > 4000) throw new HttpError(400, "Meddelandet är för långt (max 4000 tecken)");
+  const [{ n }] = await sql`select count(*)::int as n from hem.chat where author = 'user' and ts > now() - interval '1 hour'`;
+  if (n >= 30) throw new HttpError(429, "Många meddelanden på kort tid. Vänta en stund.");
+  await sql`insert into hem.chat (author, text, user_id, status) values ('user', ${text}, ${userId}, 'ny')`;
+}
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 async function updateSettings(data: Record<string, unknown>) {
@@ -280,7 +295,7 @@ Deno.serve(async (req) => {
     const u = new URL(req.url);
     const path = u.pathname.replace(/^.*\/hem-api/, "") || "/";
     if (req.method === "GET" && path === "/tibber/callback") return await tibberCallback(u);
-    await member(req);
+    const userId = await member(req);
     const body = async () => {
       try { return await req.json() as Record<string, unknown>; } catch { throw new HttpError(400, "Ogiltig JSON"); }
     };
@@ -319,6 +334,8 @@ Deno.serve(async (req) => {
       kick();
       return json({ ok: true });
     }
+    if (req.method === "GET" && path === "/chat") return json(await chat(200));
+    if (req.method === "POST" && path === "/chat") { await addChat(userId, await body()); return json(await chat(200)); }
     if (req.method === "GET" && path === "/secrets") {
       const sec = await loadSecrets();
       return json(Object.fromEntries(SECRET_NAMES.map((n) => [n, !!sec[n]])));
