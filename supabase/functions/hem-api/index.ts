@@ -130,6 +130,21 @@ async function status() {
   };
 }
 
+async function chat(limit: number) {
+  const rows = await sql`select id, ts, author, text, status, link from hem.chat order by id desc limit ${limit}`;
+  return rows.reverse().map((r) => ({ id: Number(r.id), ts: new Date(r.ts).toISOString(), author: r.author,
+    text: r.text, status: r.status, link: r.link }));
+}
+
+async function addChat(userId: string, data: Record<string, unknown>) {
+  const text = typeof data.text === "string" ? data.text.trim() : "";
+  if (!text) throw new HttpError(400, "Skriv något först");
+  if (text.length > 4000) throw new HttpError(400, "Meddelandet är för långt (max 4000 tecken)");
+  const [{ n }] = await sql`select count(*)::int as n from hem.chat where author = 'user' and ts > now() - interval '1 hour'`;
+  if (n >= 30) throw new HttpError(429, "Många meddelanden på kort tid. Vänta en stund.");
+  await sql`insert into hem.chat (author, text, user_id, status) values ('user', ${text}, ${userId}, 'ny')`;
+}
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 async function updateSettings(data: Record<string, unknown>) {
@@ -216,7 +231,7 @@ async function exportCsv(table: string, from: string, to: string): Promise<strin
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
-    await member(req);
+    const userId = await member(req);
     const u = new URL(req.url);
     const path = u.pathname.replace(/^.*\/hem-api/, "") || "/";
     const body = async () => {
@@ -251,6 +266,8 @@ Deno.serve(async (req) => {
       const rows = await sql`select minute, power_w, l1_a, l2_a, l3_a from hem.power where minute >= now() - interval '60 minutes' order by minute`;
       return json(rows.map((r) => ({ t: new Date(r.minute).toISOString(), w: r.power_w, a: [r.l1_a, r.l2_a, r.l3_a] })));
     }
+    if (req.method === "GET" && path === "/chat") return json(await chat(200));
+    if (req.method === "POST" && path === "/chat") { await addChat(userId, await body()); return json(await chat(200)); }
     if (req.method === "GET" && path === "/secrets") {
       const sec = await loadSecrets();
       return json(Object.fromEntries(SECRET_NAMES.map((n) => [n, !!sec[n]])));
