@@ -87,3 +87,48 @@ export async function fetchLive(token: string, homeId: string, timeoutMs = 25000
     ws.onerror = () => { clearTimeout(timer); reject(new Error("Tibber websocket-fel")); };
   });
 }
+
+export interface TibberHour { from: Date; kwh: number | null; cost: number | null; export_kwh: number | null }
+const HIST = `query($id: ID!, $before: String) { viewer { home(id: $id) {
+  consumption(resolution: HOURLY, last: 744, before: $before) { nodes { from consumption cost } }
+  production(resolution: HOURLY, last: 744, before: $before) { nodes { from production } } } } }`;
+
+export function parseTibberHistory(home: any): TibberHour[] {
+  const m = new Map<string, TibberHour>();
+  const get = (f: string) => {
+    const k = new Date(f).toISOString();
+    if (!m.has(k)) m.set(k, { from: new Date(f), kwh: null, cost: null, export_kwh: null });
+    return m.get(k)!;
+  };
+  for (const n of home?.consumption?.nodes ?? []) {
+    if (n?.consumption == null) continue;
+    const h = get(n.from); h.kwh = Number(n.consumption); h.cost = n.cost == null ? null : Number(n.cost);
+  }
+  for (const n of home?.production?.nodes ?? []) {
+    if (n?.production == null) continue;
+    get(n.from).export_kwh = Number(n.production);
+  }
+  return [...m.values()].sort((a, b) => a.from.getTime() - b.from.getTime());
+}
+
+/** Förbrukning (och såld el om hemmet har det) per timme från Tibber, upp till 31 dygn före `before`. */
+export async function fetchTibberHistory(token: string, homeId: string, before?: Date): Promise<TibberHour[]> {
+  const r = await fetch("https://api.tibber.com/v1-beta/gql", {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": UA },
+    body: JSON.stringify({ query: HIST, variables: { id: homeId, before: before ? btoa(before.toISOString()) : null } }),
+  });
+  if (!r.ok) throw new Error(`Tibber ${r.status}`);
+  const j = await r.json();
+  const home = j.data?.viewer?.home;
+  if (!home) throw new Error(`Tibber: ${JSON.stringify(j.errors ?? "inget hem").slice(0, 200)}`);
+  return parseTibberHistory(home);
+}
+
+/** Spotpriser för ett enskilt dygn (YYYY-MM-DD). Tom lista om dygnet saknas. */
+export async function fetchPricesDay(area: string, day: string): Promise<PriceSlot[]> {
+  const [y, mo, d] = day.split("-");
+  const r = await fetch(`https://www.elprisetjustnu.se/api/v1/prices/${y}/${mo}-${d}_${area}.json`);
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(`elpriser ${r.status}`);
+  return parsePrices(await r.json());
+}

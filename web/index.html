@@ -78,6 +78,9 @@ select{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1p
 .big{font-size:40px;font-weight:800;line-height:1}
 #chart svg{display:block;width:100%}
 #chart text{fill:var(--mut);font-size:11px;font-family:Inter,system-ui,sans-serif}
+#hChart svg,#hPrice svg{display:block;width:100%}#hChart text,#hPrice text{fill:var(--mut);font-size:11px;font-family:Inter,system-ui,sans-serif}
+#hUnit button{flex:1;padding:8px 4px;font-size:13px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.tbl th,.tbl td{padding:6px 4px;border-top:1px solid var(--bd);text-align:right}.tbl th:first-child,.tbl td:first-child{text-align:left}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin-top:8px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
@@ -148,6 +151,7 @@ textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
   <div class="row" style="align-items:flex-end;margin-top:6px"><div><span class="big" id="lvW">–</span> <b>kW</b></div><small id="lvT"></small></div>
   <div id="phases" style="margin-top:12px"></div>
   <div id="spark" style="margin-top:12px"></div>
+  <p id="lvSol" class="m" style="margin:8px 0 0" hidden></p>
   <small id="lvNote">Uppdateras var 5:e sekund medan appen är öppen. Kurvan visar senaste timmen.</small>
  </div>
  <div id="errs"></div>
@@ -167,15 +171,33 @@ textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 </section>
 
 <section class="view" id="v-historik">
- <div class="c"><h2>Den här månaden</h2>
-  <div class="kpis" style="margin-top:8px">
-   <div class="k"><span class="lb">Förbrukning</span><div class="v" id="hKwh">–</div></div>
-   <div class="k"><span class="lb">Spotkostnad</span><div class="v" id="hCost">–</div><small>Exkl. moms, påslag och nät</small></div>
-  </div></div>
- <div class="c"><h2>Senaste 7 dygnen</h2><small>Förbrukning per dygn. Tryck på en stapel för kostnad och högsta effekt.</small><div id="days" style="margin-top:10px"></div></div>
+ <div class="c" id="hist">
+  <div class="seg" id="hUnit" role="group" aria-label="Period" style="display:flex;width:100%">
+   <button data-u="day">Dag</button><button data-u="week">Vecka</button><button data-u="month">Månad</button><button data-u="quarter">Kvartal</button><button data-u="half">Halvår</button><button data-u="year">År</button>
+  </div>
+  <div class="row" style="margin-top:10px;flex-wrap:nowrap">
+   <button id="hPrev" aria-label="Föregående period" style="width:44px;padding:0;font-size:20px">‹</button>
+   <h2 id="hLabel" style="flex:1;text-align:center;margin:0">–</h2>
+   <button id="hNext" aria-label="Nästa period" style="width:44px;padding:0;font-size:20px">›</button>
+  </div>
+  <div class="kpis" style="margin-top:10px">
+   <div class="k"><span class="lb">Köpt el</span><div class="v" id="hKwh">–</div><small id="hKwhS"></small></div>
+   <div class="k"><span class="lb">Spotkostnad</span><div class="v" id="hCost">–</div><small id="hCostS"></small></div>
+   <div class="k"><span class="lb">Snittpris spot</span><div class="v" id="hSpot">–</div><small id="hSpotS"></small></div>
+   <div class="k"><span class="lb">Solproduktion</span><div class="v" id="hSolar">–</div><small id="hSolarS"></small></div>
+   <div class="k" style="grid-column:1/-1"><span class="lb">Besparing av flyttad förbrukning</span><div class="v" id="hSave">–</div><small id="hSaveS"></small></div>
+  </div>
+  <div id="hChart" style="margin-top:14px"></div>
+  <div class="legend"><span><i style="background:var(--car1)"></i>Köpt el</span><span id="hLegSol"><i style="background:var(--car2)"></i>Solproduktion</span></div>
+  <span class="lb" style="margin-top:14px">Spotpris (snitt, kr/kWh)</span>
+  <div id="hPrice"></div>
+  <details style="margin-top:6px"><summary>Visa som tabell</summary><div id="hTable" style="overflow-x:auto"></div></details>
+  <small id="hNote"></small>
+ </div>
  <div class="c"><h2>Senaste händelser</h2><small>Vad appen har skickat till laddarna och värmepumpen.</small><div id="events" style="margin-top:6px"></div></div>
- <div class="c"><h2>Ladda ner</h2><small>Allt loggas: spotpris per kvart, effekt per minut, förbrukning och kostnad per kvart samt alla styrhändelser. Filerna öppnas i Excel.</small>
+ <div class="c"><h2>Ladda ner</h2><small>Timhistoriken (förbrukning, kostnad, spotpris, effekt och sol) sparas för alltid. Effekt per minut sparas i 90 dagar, kvartar och spotpriser i två år. Filerna öppnas i Excel.</small>
   <div class="dl" style="margin-top:10px">
+   <a class="btnl" href="#" data-dl="hourly">All historik per timme</a>
    <a class="btnl" href="#" data-dl="energy">Förbrukning per kvart</a>
    <a class="btnl" href="#" data-dl="power">Effekt per minut</a>
    <a class="btnl" href="#" data-dl="prices">Elpriser</a>
@@ -267,6 +289,7 @@ const API = window.DEMO_API || {
   csv: t => call(`export/${t}.csv`).then(r => r.blob()),
   live: HC ? () => call('live').then(r => r.json()) : null,
   power: HC ? () => call('power').then(r => r.json()) : null,
+  period: HC ? (u, d) => call(`period?unit=${u}&date=${d}`).then(r => r.json()) : null,
   chat: HC ? () => call('chat').then(r => r.json()) : null,
   chatSend: HC ? text => post('chat', {text}) : null,
 };
@@ -416,11 +439,6 @@ function evText(e) {
 }
 function renderHistory(d) {
   const h = d.history; if (!h) return;
-  $('hKwh').textContent = num(h.month_kwh, 0) + ' kWh'; $('hCost').textContent = num(h.month_cost_sek, 0) + ' kr';
-  const max = Math.max(1, ...h.daily.map(x => x.kwh));
-  const wd = s => new Date(s + 'T12:00').toLocaleDateString('sv-SE', {weekday:'short', day:'numeric'});
-  $('days').innerHTML = h.daily.length ? h.daily.map(x => `<div class="dayrow" data-t="${esc(wd(x.day))}: ${num(x.kwh,1)} kWh · ${num(x.cost_sek,0)} kr · topp ${num(x.max_kw,1)} kW"><span>${esc(wd(x.day))}</span><div class="bar" style="width:${x.kwh/max*100}%"></div><small>${num(x.kwh,0)} kWh</small></div>`).join('') : '<small>Ingen förbrukning loggad ännu.</small>';
-  $('days').querySelectorAll('[data-t]').forEach(r => { r.onclick = r.onmousemove = e => { const t = $('tip'); t.textContent = r.dataset.t; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 240) + 'px'; t.style.top = (e.clientY + 12) + 'px'; }; r.onmouseleave = () => $('tip').style.display = 'none'; });
   $('events').innerHTML = h.events.length ? h.events.map(e => `<div class="ev"><small>${fmtT(e.ts)}</small><div><b>${esc(evText(e))}</b><br><small>${esc(e.reason)}</small></div></div>`).join('') : '<small>Inga händelser ännu.</small>';
 }
 function render(d) {
@@ -443,9 +461,12 @@ function render(d) {
   $('peaks').innerHTML = d.month_peaks_kw.map(p => `<div>${num(p,1)} kW</div>`).join('') || '<small>Inga toppar ännu denna månad</small>';
   $('tariffS').textContent = `Ungefär ${d.est_power_fee_sek} kr i effektavgift hittills. Effektvakten sänker laddningen först och blockerar sedan elpatronen om timmen riskerar att gå över ${num(tg)} kW.`;
   const e = Object.entries(d.errors || {});
-  const EN = {pulse:'Tibber Pulse', elpriser:'Elpriser', smhi:'SMHI', innetemp:'Innetemperatur', nibe:'Värmepump'};
+  const EN = {sol:'Solceller', historik:'Historik', pulse:'Tibber Pulse', elpriser:'Elpriser', smhi:'SMHI', innetemp:'Innetemperatur', nibe:'Värmepump'};
   $('errs').innerHTML = e.length ? `<a class="err" href="#installningar" style="display:block;text-decoration:none"><b>Något behöver ses över:</b> ${e.map(([k,v]) => `${esc(EN[k] || D.chargers[k]?.car || k)}: ${esc(v)}`).join(' · ')}</a>` : '';
   renderSettings(d);
+  $('lvSol').hidden = !d.solar;
+  if (d.solar) $('lvSol').textContent = `Solceller: ${num((d.solar.pv_w || 0)/1000, 1)} kW nu · ${num(d.solar.today_kwh, 1)} kWh i dag`;
+  HIST.imp = d.history_import;
 }
 function showLogin(on) {
   $('login').hidden = !on;
@@ -541,6 +562,7 @@ const ACCTS = [
   ['Tibber Pulse', 'Logga in på developer.tibber.com med ditt Tibber-konto och tryck Create token. Hemmet hittas automatiskt.', [['tibber_token','Token','password']]],
   ['Zaptec Go 2', 'Samma inloggning som i Zaptec-appen.', [['zaptec_user','E-post','email'], ['zaptec_password','Lösenord','password']]],
   ['Charge Amps Halo', 'Inloggning från Charge Amps-appen. API-nyckel får du från Charge Amps support.', [['chargeamps_user','E-post','email'], ['chargeamps_password','Lösenord','password'], ['chargeamps_api_key','API-nyckel','password']]],
+  ['SAJ solceller', 'Samma e-post och lösenord som i Elekeeper-appen. Produktionen hämtas var 5:e minut.', [['saj_user','E-post','email'], ['saj_password','Lösenord','password']]],
   ['NIBE myUplink', 'Skapa en app på dev.myuplink.com och klistra in id och hemlighet. Styrning kräver myUplink Premium.', [['myuplink_client_id','Klient-id','text'], ['myuplink_client_secret','Klienthemlighet','password']]],
   ['Elbilar via Tibber', 'Läser bilarnas batterinivå så att laddningen räcker precis. 1) Lägg till bilarna i Tibber-appen (Kia Connect och MyCitroën-inloggning). Stäng av Tibbers egen smartladdning för dem. 2) Logga in på data-api.tibber.com/clients/manage, skapa en klient och klistra in adressen nedan som Redirect URI. 3) Spara klient-id och hemlighet här och tryck Logga in hos Tibber.', [['tibber_client_id','Klient-id','text'], ['tibber_client_secret','Klienthemlighet','password']], 'cars'],
 ];
@@ -650,12 +672,130 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { const s = e.target.closest('select[data-act=ready]'); if (s) send({ready_by: {[s.dataset.n]: s.value}}); });
 const ro = new ResizeObserver(() => D && chart(D)); ro.observe($('chart'));
+// ---- historik per period -------------------------------------------------------
+const HIST = {unit: localStorage.getItem('hem_hunit') || 'month', date: null, data: null, imp: null};
+const MON = ['jan','feb','mar','apr','maj','jun','jul','aug','sep','okt','nov','dec'];
+const MONL = ['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+const todayStr = () => new Date().toLocaleDateString('sv-SE', {timeZone:'Europe/Stockholm'});
+const dU = s => new Date(s.slice(0,10) + 'T00:00:00Z');                 // datumsträng som UTC-dag
+const dS = d => d.toISOString().slice(0,10);
+const addD = (s, n) => { const d = dU(s); d.setUTCDate(d.getUTCDate() + n); return dS(d); };
+const isoWeek = s => { const d = dU(s); const wd = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wd + 3); const y = d.getUTCFullYear(); return 1 + Math.round((d - Date.UTC(y,0,4)) / 864e5 / 7 - ((new Date(Date.UTC(y,0,4)).getUTCDay() + 6) % 7 - 3) / 7); };
+const wdName = s => dU(s).toLocaleDateString('sv-SE', {weekday:'short', timeZone:'UTC'}).replace('.', '');
+function periodLabel(p) {
+  const s = p.start, [y, m, d] = s.split('-').map(Number);
+  if (p.unit === 'day') return dU(s).toLocaleDateString('sv-SE', {weekday:'long', day:'numeric', month:'long', year:'numeric', timeZone:'UTC'});
+  if (p.unit === 'week') { const e = addD(s, 6); return `Vecka ${isoWeek(s)}, ${d}${+e.slice(5,7) !== m ? ' ' + MON[m-1] : ''}–${+e.slice(8)} ${MON[+e.slice(5,7)-1]} ${e.slice(0,4)}`; }
+  if (p.unit === 'month') return `${MONL[m-1][0].toUpperCase() + MONL[m-1].slice(1)} ${y}`;
+  if (p.unit === 'quarter') return `Kvartal ${Math.floor((m-1)/3) + 1} ${y}`;
+  if (p.unit === 'half') return `${m <= 6 ? 'Första' : 'Andra'} halvåret ${y}`;
+  return String(y);
+}
+/** Alla staplar i perioden, även de som saknar data. Nyckeln är lokal tid som servern skickar. */
+function bucketKeys(p) {
+  const out = [], end = p.next;
+  if (p.bucket === 'hour') { for (let h = 0; h < 24; h++) out.push(`${p.start}T${String(h).padStart(2,'0')}:00`); return out; }
+  if (p.bucket === 'day') { for (let s = p.start; s < end; s = addD(s, 1)) out.push(s + 'T00:00'); return out; }
+  if (p.bucket === 'week') { let s = addD(p.start, -((dU(p.start).getUTCDay() + 6) % 7)); for (; s < end; s = addD(s, 7)) out.push(s + 'T00:00'); return out; }
+  let [y, m] = p.start.split('-').map(Number);
+  for (let s = p.start; s < end; m++, m > 12 && (m = 1, y++), s = `${y}-${String(m).padStart(2,'0')}-01`) out.push(s + 'T00:00');
+  return out;
+}
+function bucketLabel(p, k) {
+  if (p.bucket === 'hour') return k.slice(11, 13);
+  if (p.bucket === 'day') return p.unit === 'week' ? `${wdName(k)} ${+k.slice(8,10)}` : String(+k.slice(8,10));
+  if (p.bucket === 'week') return 'v' + isoWeek(k);
+  return MON[+k.slice(5,7) - 1];
+}
+function bucketLong(p, k) {
+  if (p.bucket === 'hour') return `kl ${k.slice(11,13)}–${String(+k.slice(11,13) + 1).padStart(2,'0')}`;
+  if (p.bucket === 'day') return dU(k).toLocaleDateString('sv-SE', {weekday:'short', day:'numeric', month:'short', timeZone:'UTC'});
+  if (p.bucket === 'week') return `Vecka ${isoWeek(k)}`;
+  return MONL[+k.slice(5,7) - 1] + ' ' + k.slice(0,4);
+}
+const pct = (a, b) => a == null || !b ? '' : `${a >= b ? '+' : '−'}${Math.round(Math.abs(a / b - 1) * 100)} %`;
+function tipOn(el) {
+  el.onclick = el.onmousemove = e => { const t = $('tip'); t.innerHTML = el.dataset.t; t.className = ''; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 250) + 'px'; t.style.top = (e.clientY + 12) + 'px'; };
+  el.onmouseleave = () => $('tip').style.display = 'none';
+}
+function barChart(el, keys, series, p, fmtTip, unit) {
+  const W = el.clientWidth || 320, H = series.length > 1 ? 180 : 110, L0 = 34, B = 18, T = 8;
+  const vals = series.flatMap(s => keys.map(k => s.get(k) ?? 0));
+  const max = Math.max(...vals, 0.001), min = Math.min(0, ...vals);
+  const nice = (v => { const e = 10 ** Math.floor(Math.log10(v)), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; })(max - min);
+  const top = Math.ceil(max / nice * 2) / 2 * nice || nice, bot = min < 0 ? -Math.ceil(-min / nice * 2) / 2 * nice : 0;
+  const y = v => T + (top - v) / (top - bot) * (H - T - B);
+  const bw = (W - L0) / keys.length, gap = Math.max(1, Math.min(4, bw * 0.15)), sw = Math.max(1, (bw - gap * 2 - (series.length - 1) * 2) / series.length);
+  const every = Math.ceil(keys.length / Math.floor((W - L0) / 34));
+  let g = '';
+  for (const v of [bot, (top + bot) / 2, top]) g += `<line x1="${L0}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--bd)"/><text x="${L0 - 4}" y="${y(v) + 4}" text-anchor="end">${num(v, top < 3 ? 1 : 0)}</text>`;
+  keys.forEach((k, i) => {
+    const x0 = L0 + i * bw + gap;
+    series.forEach((s, j) => {
+      const v = s.get(k); if (v == null) return;
+      const x = x0 + j * (sw + 2), y0 = y(Math.max(0, v)), h = Math.max(v ? 1 : 0, Math.abs(y(v) - y(0)));
+      g += `<rect x="${x}" y="${y0}" width="${sw}" height="${h}" rx="${Math.min(4, sw / 2)}" fill="${s.color}"/>`;
+    });
+    g += `<rect x="${L0 + i * bw}" y="0" width="${bw}" height="${H}" fill="transparent" data-t="${esc(fmtTip(k))}"/>`;
+    if (i % every === 0) g += `<text x="${L0 + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${esc(bucketLabel(p, k))}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(unit)}">${g}</svg>`;
+  el.querySelectorAll('[data-t]').forEach(tipOn);
+}
+function renderPeriod() {
+  const p = HIST.data; if (!p) return;
+  const t = p.totals, ly = p.last_year;
+  $('hLabel').textContent = periodLabel(p);
+  document.querySelectorAll('#hUnit button').forEach(b => b.classList.toggle('on', b.dataset.u === HIST.unit));
+  $('hNext').disabled = p.next > todayStr();
+  $('hPrev').disabled = !!p.first_day && p.start <= p.first_day;
+  $('hKwh').textContent = t.kwh == null ? '–' : num(t.kwh, t.kwh < 100 ? 1 : 0) + ' kWh';
+  $('hKwhS').textContent = ly.kwh ? `Förra året ${num(ly.kwh, 0)} kWh (${pct(t.kwh, ly.kwh)})` : (t.max_hour_kw != null ? `Högsta timme ${num(t.max_hour_kw, 1)} kW` : '');
+  $('hCost').textContent = t.cost_sek == null ? '–' : num(t.cost_sek, 0) + ' kr';
+  $('hCostS').textContent = t.tibber_cost_sek != null ? `Enligt Tibber ${num(t.tibber_cost_sek, 0)} kr inkl. påslag och moms` : 'Exkl. moms, påslag och nät';
+  $('hSpot').textContent = t.spot_avg == null ? '–' : num(t.spot_avg * 100, 0) + ' öre';
+  $('hSpotS').textContent = t.paid_avg != null ? `Din förbrukning: ${num(t.paid_avg * 100, 0)} öre/kWh` : '';
+  $('hSolar').textContent = t.solar_kwh == null ? '–' : num(t.solar_kwh, t.solar_kwh < 100 ? 1 : 0) + ' kWh';
+  $('hSolarS').textContent = t.export_kwh != null ? `Såld el ${num(t.export_kwh, t.export_kwh < 100 ? 1 : 0)} kWh` : (t.solar_kwh == null ? 'Lägg in SAJ under Inställningar' : '');
+  const sv = t.saving_sek;
+  $('hSave').textContent = sv == null ? '–' : (sv < 0 ? '−' : '') + num(Math.abs(sv), Math.abs(sv) < 10 ? 1 : 0) + ' kr';
+  $('hSaveS').textContent = sv == null ? 'Räknas när det finns förbrukning och spotpris för perioden.'
+    : `${sv >= 0 ? 'Billigare' : 'Dyrare'} än om samma kWh hade köpts till periodens snittpris (${num(Math.abs(t.saving_pct), 0)} %). Med moms ${num(Math.abs(sv) * 1.25, 0)} kr. Spotpris, exkl. effektavgift.`;
+  const keys = bucketKeys(p), by = f => new Map(p.buckets.map(b => [b.t, b[f]]));
+  const kwh = by('kwh'), sol = by('solar_kwh'), spot = by('spot'), cost = by('cost_sek'), exp = by('export_kwh'), mx = by('max_kw'), sav = by('saving_sek');
+  const hasSol = p.buckets.some(b => b.solar_kwh != null);
+  $('hLegSol').hidden = !hasSol;
+  const tip = k => `<b>${esc(bucketLong(p, k))}</b><br>Köpt ${num(kwh.get(k), 1)} kWh · ${num(cost.get(k), 0)} kr`
+    + (hasSol ? `<br>Sol ${num(sol.get(k), 1)} kWh` + (exp.get(k) != null ? ` · såld ${num(exp.get(k), 1)} kWh` : '') : '')
+    + (spot.get(k) != null ? `<br>Spot ${num(spot.get(k) * 100, 0)} öre/kWh` : '') + (mx.get(k) != null ? ` · topp ${num(mx.get(k), 1)} kW` : '') + (sav.get(k) != null ? `<br>Besparing ${num(sav.get(k), 1)} kr` : '');
+  barChart($('hChart'), keys, [{get: k => kwh.get(k), color: 'var(--car1)'}, ...(hasSol ? [{get: k => sol.get(k), color: 'var(--car2)'}] : [])], p, tip, 'kWh per stapel');
+  barChart($('hPrice'), keys, [{get: k => spot.get(k), color: 'var(--acc)'}], p, tip, 'Spotpris');
+  const rows = keys.filter(k => kwh.get(k) != null || spot.get(k) != null || sol.get(k) != null);
+  $('hTable').innerHTML = rows.length ? `<table class="tbl"><tr><th></th><th>Köpt kWh</th>${hasSol ? '<th>Sol kWh</th>' : ''}<th>Kostnad kr</th><th>Spot öre</th><th>Topp kW</th><th>Sparat kr</th></tr>`
+    + rows.map(k => `<tr><td>${esc(bucketLong(p, k))}</td><td>${num(kwh.get(k), 1)}</td>${hasSol ? `<td>${num(sol.get(k), 1)}</td>` : ''}<td>${num(cost.get(k), 0)}</td><td>${spot.get(k) == null ? '–' : num(spot.get(k) * 100, 0)}</td><td>${num(mx.get(k), 1)}</td><td>${num(sav.get(k), 1)}</td></tr>`).join('') + '</table>' : '<small>Ingen data för perioden.</small>';
+  const imp = HIST.imp || {}, notes = [];
+  if (imp.tibber && imp.tibber !== 'klar') notes.push(`Hämtar äldre förbrukning från Tibber, är nu nere på ${MONL[+imp.tibber.slice(5,7) - 1]} ${imp.tibber.slice(0,4)}.`);
+  if (imp.prices && imp.prices !== 'klar') notes.push(`Hämtar äldre spotpriser, är nu nere på ${imp.prices}.`);
+  $('hNote').textContent = notes.join(' ');
+}
+async function loadPeriod() {
+  if (!API.period) { $('hNote').textContent = 'Historik per period finns bara i Supabase-versionen.'; return; }
+  HIST.date ??= todayStr();
+  try { HIST.data = await API.period(HIST.unit, HIST.date); renderPeriod(); }
+  catch (e) { if (e.message !== 'login') $('hNote').textContent = e.message; }
+}
+$('hUnit').onclick = e => { const b = e.target.closest('button[data-u]'); if (!b) return; HIST.unit = b.dataset.u; localStorage.setItem('hem_hunit', HIST.unit); loadPeriod(); };
+$('hPrev').onclick = () => { if (HIST.data) { HIST.date = HIST.data.prev; loadPeriod(); } };
+$('hNext').onclick = () => { if (HIST.data) { HIST.date = HIST.data.next; loadPeriod(); } };
+new ResizeObserver(() => HIST.data && renderPeriod()).observe($('hChart'));
+
 const TITLES = {hem:'Hem', bilar:'Laddare', varme:'Värmepump', plan:'Plan och pris', historik:'Historik', installningar:'Inställningar', forslag:'Förslag'};
 function route() {
   const v = TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'hem';
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
   document.querySelectorAll('.tabs a').forEach(a => { a.classList.toggle('on', a.dataset.v === v); a.toggleAttribute('aria-current', a.dataset.v === v); });
   $('ttl').textContent = TITLES[v]; $('tip').style.display = 'none'; scrollTo(0, 0);
+  if (v === 'historik' && (!HIST.data || Date.now() - (HIST.at || 0) > 60e3)) { HIST.at = Date.now(); loadPeriod(); }
   if (v === 'forslag') loadChat();
 }
 addEventListener('hashchange', route); route();

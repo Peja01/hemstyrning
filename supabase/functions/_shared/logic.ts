@@ -213,6 +213,41 @@ export function heatDecision(hp: HeatCfg, step: HeatStep | null, indoor: number 
   return { offset, addition_on: add, reason, safety: false };
 }
 
+// ---- Historik: perioder ---------------------------------------------------------
+export type PeriodUnit = "day" | "week" | "month" | "quarter" | "half" | "year";
+export const PERIOD_UNITS: PeriodUnit[] = ["day", "week", "month", "quarter", "half", "year"];
+export interface Period { unit: PeriodUnit; from: Date; to: Date; bucket: "hour" | "day" | "week" | "month"; start: string; prev: string; next: string }
+
+function bounds(unit: PeriodUnit, day: string): { from: Date; to: Date; bucket: Period["bucket"] } {
+  const [y, mo, d] = day.split("-").map(Number);
+  let a: number[], b: number[], bucket: Period["bucket"];
+  if (unit === "day") { a = [y, mo, d]; b = [y, mo, d + 1]; bucket = "hour"; }
+  else if (unit === "week") {
+    const wd = local(fromLocal(y, mo, d, 12, 0)).wd;
+    a = [y, mo, d - wd]; b = [y, mo, d - wd + 7]; bucket = "day";
+  } else if (unit === "month") { a = [y, mo, 1]; b = [y, mo + 1, 1]; bucket = "day"; }
+  else if (unit === "quarter") { const q = Math.floor((mo - 1) / 3) * 3 + 1; a = [y, q, 1]; b = [y, q + 3, 1]; bucket = "week"; }
+  else if (unit === "half") { const h = mo <= 6 ? 1 : 7; a = [y, h, 1]; b = [y, h + 6, 1]; bucket = "month"; }
+  else { a = [y, 1, 1]; b = [y + 1, 1, 1]; bucket = "month"; }
+  return { from: fromLocal(a[0], a[1], a[2], 0, 0), to: fromLocal(b[0], b[1], b[2], 0, 0), bucket };
+}
+const dayOf = (t: Date) => local(t).date;
+
+/** Perioden (lokal tid) som innehåller dagen `day` (YYYY-MM-DD), med indelning för grafen. */
+export function period(unit: PeriodUnit, day: string): Period {
+  const { from, to, bucket } = bounds(unit, day);
+  const prev = bounds(unit, dayOf(new Date(from.getTime() - 12 * 3600e3))).from;
+  return { unit, from, to, bucket, start: dayOf(new Date(from.getTime() + 3600e3)), prev: dayOf(new Date(prev.getTime() + 3600e3)),
+    next: dayOf(new Date(to.getTime() + 3600e3)) };
+}
+
+/** Samma period ett år tidigare. */
+export function yearBefore(p: Period): Period {
+  if (p.unit === "week") return period("week", dayOf(new Date(p.from.getTime() - 364 * 86400e3 + 12 * 3600e3))); // samma veckonummer
+  const [y, mo, d] = p.start.split("-").map(Number);
+  return period(p.unit, `${y - 1}-${String(mo).padStart(2, "0")}-${String(p.unit === "day" ? d : 1).padStart(2, "0")}`);
+}
+
 // ---- elbilar ------------------------------------------------------------------
 /** En bil som den syns i Tibber Data API. */
 export interface Car {
