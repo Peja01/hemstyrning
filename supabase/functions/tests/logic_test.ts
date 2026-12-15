@@ -144,3 +144,17 @@ Deno.test("laddarnas status tolkas lika för Zaptec och Charge Amps", async () =
     ["ingen_bil", "ansluten", "laddar", "klar", "klar", "fel"]);
   assertEquals(chargeAmpsMode("Charging", false), "offline");
 });
+
+Deno.test("extra varmvatten: aktivt till vald tid och elpatronen tillåts i auto", () => {
+  const now = at(14, 18);
+  assert(L.hotWaterActive({ hot_water_until: new Date(now.getTime() + 3600e3).toISOString() }, now));
+  assert(!L.hotWaterActive({ hot_water_until: new Date(now.getTime() - 1).toISOString() }, now));
+  assert(!L.hotWaterActive({ hot_water_until: null }, now));
+  assert(!L.hotWaterActive({}, now));
+  // dyrt (offset < 0) och effekttoppen nära: auto hade blockerat, men extra varmvatten tillåter
+  assert(!L.heatDecision(HP, step(-3), 21.5, "auto", "auto", true).addition_on);
+  const d = L.heatDecision(HP, step(-3), 21.5, "auto", "auto", true, true);
+  assert(d.addition_on); assertEquals(d.offset, -3);
+  // Blockera i appen vinner fortfarande
+  assert(!L.heatDecision(HP, step(-3), 21.5, "auto", "off", false, true).addition_on);
+});

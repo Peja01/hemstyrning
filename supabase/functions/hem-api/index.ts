@@ -130,6 +130,8 @@ async function status() {
       addition_mode: st.addition_mode ?? "auto",
       addition_on: !!s.heat?.addition_on,
       addition_controlled: !!cfg.heatpump.addition_param,
+      hot_water_until: L.hotWaterActive(st, now) ? st.hot_water_until : null,
+      hot_water_controlled: !!cfg.heatpump.hot_water_param,
       plan: (s.heat_plan ?? []).map((x: L.HeatStep) => ({ start: x.start, offset: x.offset })),
     },
     history: { ...h, events: await events(8) },
@@ -142,7 +144,8 @@ async function status() {
       charging_capacity_kw: raw.charging_capacity_kw,
       chargers: raw.chargers.map((c) => ({ name: c.name, car: c.car ?? c.name, id: c.id ?? "", vehicle: c.vehicle ?? "", battery_kwh: c.battery_kwh ?? null })),
       heatpump: { device_id: raw.heatpump.device_id ?? "", offset_param: raw.heatpump.offset_param,
-        indoor_temp_param: raw.heatpump.indoor_temp_param, addition_param: raw.heatpump.addition_param },
+        indoor_temp_param: raw.heatpump.indoor_temp_param, addition_param: raw.heatpump.addition_param,
+        hot_water_param: raw.heatpump.hot_water_param ?? "", hot_water_on_value: raw.heatpump.hot_water_on_value ?? 1 },
     },
   };
 }
@@ -186,6 +189,11 @@ async function updateSettings(data: Record<string, unknown>) {
     if (names.has(n) && Number.isFinite(x)) (s.target_soc ??= {})[n] = Math.round(Math.max(20, Math.min(100, x)));
   }
   if (["auto", "komfort"].includes(String(data.heat_mode))) s.heat_mode = data.heat_mode as "auto";
+  if ("hot_water_hours" in data) {
+    const h = Number(data.hot_water_hours);
+    if (!Number.isFinite(h) || h < 0 || h > 24) throw new HttpError(400, "Extra varmvatten: välj 0 till 24 timmar");
+    s.hot_water_until = h > 0 ? new Date(Date.now() + h * 3600e3).toISOString() : null;
+  }
   if (["auto", "on", "off"].includes(String(data.addition_mode))) s.addition_mode = data.addition_mode as "auto";
   if ("min_indoor_c" in data) {
     const x = Number(data.min_indoor_c);
@@ -220,9 +228,10 @@ async function updateConfig(data: Record<string, unknown>) {
     else if (c.battery_kwh != null) ch.battery_kwh = num(c.battery_kwh, 10, 200);
   }
   const hp = (data.heatpump ?? {}) as Record<string, unknown>;
-  for (const k of ["device_id", "offset_param", "indoor_temp_param", "addition_param"] as const) {
+  for (const k of ["device_id", "offset_param", "indoor_temp_param", "addition_param", "hot_water_param"] as const) {
     if (typeof hp[k] === "string") cfg.heatpump[k] = String(hp[k]).trim().slice(0, 100);
   }
+  if (hp.hot_water_on_value != null && hp.hot_water_on_value !== "") cfg.heatpump.hot_water_on_value = num(hp.hot_water_on_value, 0, 100);
   if (hp.max_indoor_c != null) cfg.heatpump.max_indoor_c = num(hp.max_indoor_c, 18, 28);
   await sql`update hem.config set data = ${sql.json(cfg as never)}, updated_at = now() where id = 1`;
 }
