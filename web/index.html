@@ -119,6 +119,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 .msg a{color:inherit;font-weight:600}
 textarea{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--in);color:var(--ink);width:100%;min-height:96px;resize:vertical}
 textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#tmrBars svg{display:block;width:100%}#tmrBars text{fill:var(--mut);font-size:11px;font-family:Inter,system-ui,sans-serif}
 @media(max-width:380px){.c{padding:12px;border-radius:14px}.k .v{font-size:22px}.seg button{padding:8px 10px}}
 @media(prefers-reduced-motion:no-preference){.meter i{transition:width .4s}}
 </style>
@@ -151,6 +152,7 @@ textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
   <small id="lvNote">Uppdateras var 5:e sekund medan appen är öppen. Kurvan visar senaste timmen.</small>
  </div>
  <div id="errs"></div>
+ <div class="c" id="tmrCard"><div class="row"><h2>Elpris imorgon</h2><a class="btnl" href="#plan">Se planen</a></div><div id="tmr"></div></div>
  <div class="c"><span class="lb">Snabbval</span><div id="quick"></div></div>
 </section>
 
@@ -393,6 +395,36 @@ function chart(d) {
   $('legend').innerHTML = names.map((nm, j) => `<span><i style="background:${CAR[j%2]}"></i>${esc(d.chargers[nm].car)} laddar</span>`).join('') +
     `<span><i style="background:var(--hot)"></i>Förvärmning</span><span><i style="background:var(--cool)"></i>Sänkt värme</span><span><i style="background:var(--acc)"></i>Just nu</span>`;
 }
+const dayOf = s => new Date(s).toLocaleDateString('sv-SE', {timeZone:'Europe/Stockholm'});
+function renderTomorrow(d) {
+  const day = dayOf(new Date(new Date(d.time).getTime() + 86400e3));
+  const label = new Date(day + 'T12:00').toLocaleDateString('sv-SE', {weekday:'long', day:'numeric', month:'long'});
+  const hours = new Map();
+  for (const p of d.prices) if (dayOf(p.start) === day) { const h = hourOf(p.start); (hours.get(h) || hours.set(h, []).get(h)).push(p.sek); }
+  if (!hours.size) { $('tmr').innerHTML = `<small>Priserna för ${esc(label)} publiceras runt kl 13 och visas här då.</small>`; return; }
+  const H = [...hours].sort((a, b) => a[0] - b[0]).map(([h, v]) => ({h, sek: v.reduce((a, b) => a + b, 0) / v.length}));
+  const all = d.prices.filter(p => dayOf(p.start) === day).map(p => p.sek);
+  const avg = all.reduce((a, b) => a + b, 0) / all.length;
+  const lo = H.reduce((a, b) => b.sek < a.sek ? b : a), hi = H.reduce((a, b) => b.sek > a.sek ? b : a);
+  const hh = h => String(h).padStart(2, '0');
+  // Billigaste sammanhängande 3 timmarna
+  let best = null;
+  for (let i = 0; i + 3 <= H.length; i++) { const w = H.slice(i, i + 3); if (w[2].h - w[0].h !== 2) continue;
+    const m = (w[0].sek + w[1].sek + w[2].sek) / 3; if (!best || m < best.m) best = {h: w[0].h, m}; }
+  const W = 300, ch = 70, bw = W / 24, max = Math.max(...H.map(x => x.sek)) * 1.1 || 1;
+  let svg = `<svg viewBox="0 0 ${W} ${ch + 16}" role="img" aria-label="Elpris per timme imorgon">`;
+  for (const x of H) { const bh = Math.max(1, ch * Math.max(0, x.sek) / max), cheap = best && x.h >= best.h && x.h < best.h + 3;
+    svg += `<rect x="${x.h * bw + 0.5}" y="${ch - bh}" width="${bw - 1.5}" height="${bh}" rx="2" fill="${cheap ? 'var(--acc)' : 'var(--bar)'}"><title>${hh(x.h)}:00 · ${kr(x.sek)}/kWh</title></rect>`; }
+  for (const h of [0, 6, 12, 18]) svg += `<text x="${h * bw}" y="${ch + 13}">${hh(h)}</text>`;
+  $('tmr').innerHTML = `<small>${esc(label[0].toUpperCase() + label.slice(1))}</small>
+    <div class="kpis" style="margin-top:8px;grid-template-columns:repeat(3,1fr)">
+     <div class="k"><span class="lb">Snitt</span><div class="v" style="font-size:20px">${kr(avg)}</div></div>
+     <div class="k"><span class="lb">Lägst</span><div class="v" style="font-size:20px">${kr(lo.sek)}</div><small>kl ${hh(lo.h)}</small></div>
+     <div class="k"><span class="lb">Högst</span><div class="v" style="font-size:20px">${kr(hi.sek)}</div><small>kl ${hh(hi.h)}</small></div>
+    </div>
+    <div id="tmrBars" style="margin-top:10px">${svg}</svg></div>
+    ${best ? `<small>Billigast tre timmar i rad: ${hh(best.h)}–${hh(best.h + 3)}, i snitt ${kr(best.m)}/kWh.</small>` : ''}`;
+}
 function renderQuick(d) {
   const cars = Object.entries(d.chargers).map(([n, c], i) => {
     const st = c.allocated_a > 0 ? `Laddar ${c.allocated_a} A` : c.mode === 'off' ? 'Stoppad' : c.mode === 'on' ? 'Väntar på utrymme' : (nextSlot(c, d.time) ? `Börjar ${fmtT(nextSlot(c, d.time))}` : 'Ingen laddning planerad');
@@ -425,7 +457,7 @@ function renderHistory(d) {
 }
 function render(d) {
   D = d;
-  renderQuick(d); renderHistory(d);
+  renderQuick(d); renderTomorrow(d); renderHistory(d);
   $('dry').textContent = d.dry_run ? 'Testläge' : 'Aktiv';
   $('dry').className = 'pill' + (d.dry_run ? ' warn' : '');
   $('say').textContent = summary(d);
