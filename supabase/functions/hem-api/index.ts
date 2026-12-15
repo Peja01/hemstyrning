@@ -101,6 +101,8 @@ async function status() {
       const plan: L.ChargePlan | undefined = s.plans?.[c.name];
       return [c.name, {
         car: c.car ?? c.name,
+        type: c.type,
+        charger: s.charger_status?.[c.name] && now.getTime() - Date.parse(s.charger_status[c.name].ts) < 10 * 60e3 ? s.charger_status[c.name] : null,
         mode: st.charger_mode?.[c.name] ?? "auto",
         allocated_a: s.allocation?.[c.name] ?? null,
         phases: c.phases,

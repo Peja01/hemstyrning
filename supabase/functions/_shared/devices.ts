@@ -1,7 +1,29 @@
+// deno-lint-ignore-file no-explicit-any
 // Enheter i molnet: Zaptec, Charge Amps och NIBE via myUplink.
 // Tokens hålls bara under ett anrop (Edge Functions är tillståndslösa).
 
 export interface Secrets { [k: string]: string | undefined }
+
+/** Laddarens läge, samma för alla märken. */
+export type ChargerMode = "ingen_bil" | "ansluten" | "laddar" | "klar" | "fel" | "offline" | "okand";
+export interface ChargerStatus { mode: ChargerMode; power_w: number | null; session_kwh: number | null; ts: string }
+
+/** Zaptec OperatingMode / tillstånd 710: 1 frånkopplad, 2 ansluten, 3 laddar, 5 klar. */
+export function zaptecMode(op: number | null, online = true): ChargerMode {
+  if (!online) return "offline";
+  return ({ 1: "ingen_bil", 2: "ansluten", 3: "laddar", 5: "klar" } as Record<number, ChargerMode>)[op ?? 0] ?? "okand";
+}
+/** Charge Amps connector-status: Available, Connected, Charging, Finishing, SuspendedEV, Error ... */
+export function chargeAmpsMode(status: string | undefined, online = true): ChargerMode {
+  if (!online) return "offline";
+  const s = (status ?? "").toLowerCase();
+  if (s.includes("charging")) return "laddar";
+  if (s.includes("available") || s.includes("disconnected")) return "ingen_bil";
+  if (s.includes("finish") || s.includes("suspendedev")) return "klar";
+  if (s.includes("connected") || s.includes("suspended") || s.includes("preparing")) return "ansluten";
+  if (s.includes("error") || s.includes("fault")) return "fel";
+  return "okand";
+}
 
 export class Zaptec {
   static API = "https://api.zaptec.com";
@@ -21,6 +43,18 @@ export class Zaptec {
     if (!r.ok) throw new Error(`Zaptec ${r.status}`);
     this.id = (await r.json()).Data[0].Id;
     return this.id;
+  }
+  async status(): Promise<ChargerStatus> {
+    const id = await this.chargerId(), h = await this.auth();
+    const l = await fetch(`${Zaptec.API}/api/chargers`, { headers: h });
+    if (!l.ok) throw new Error(`Zaptec status ${l.status}`);
+    const me = ((await l.json()).Data ?? []).find((x: any) => x.Id === id) ?? {};
+    const r = await fetch(`${Zaptec.API}/api/chargers/${id}/state`, { headers: h });
+    if (!r.ok) throw new Error(`Zaptec status ${r.status}`);
+    const obs: { StateId: number; ValueAsString?: string }[] = await r.json();
+    // 513 = laddeffekt (W), 553 = energi denna session (kWh), 710 = driftläge
+    const v = (sid: number) => { const o = obs.find((x) => x.StateId === sid); const n = Number(o?.ValueAsString); return o && Number.isFinite(n) ? n : null; };
+    return { mode: zaptecMode(me.OperatingMode ?? v(710), me.IsOnline !== false), power_w: v(513), session_kwh: v(553), ts: new Date().toISOString() };
   }
   async setCurrent(amps: number, wasPaused: boolean) {
     const id = await this.chargerId(), h = { ...(await this.auth()), "Content-Type": "application/json" };
@@ -54,6 +88,17 @@ export class ChargeAmps {
     if (!r.ok) throw new Error(`Charge Amps ${r.status}`);
     this.cp = (await r.json())[0].id;
     return this.cp;
+  }
+  async status(): Promise<ChargerStatus> {
+    const cp = await this.cpId(), h = await this.auth();
+    const r = await fetch(`${ChargeAmps.API}/chargepoints/${cp}/status`, { headers: h });
+    if (!r.ok) throw new Error(`Charge Amps status ${r.status}`);
+    const j = await r.json();
+    const c = (j.connectorStatuses ?? []).find((x: any) => x.connectorId === this.conn) ?? j.connectorStatuses?.[0];
+    const ms: { current: number; voltage: number }[] = c?.measurements ?? [];
+    const power = ms.length ? Math.round(ms.reduce((a, m) => a + (Number(m.current) || 0) * (Number(m.voltage) || 0), 0)) : null;
+    const online = String(j.status ?? "online").toLowerCase() !== "offline";
+    return { mode: chargeAmpsMode(c?.status, online), power_w: power, session_kwh: c?.totalConsumptionKwh ?? null, ts: new Date().toISOString() };
   }
   async setCurrent(amps: number) {
     const cp = await this.cpId(), h = await this.auth();

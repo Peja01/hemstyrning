@@ -132,7 +132,21 @@ export async function tick(now = new Date()) {
   state.period = { counts: periodCounts, used_kwh: Number(used), elapsed_h: elapsed, remaining_h: total - elapsed };
   state.month_peaks = peaks; state.target_kw = target;
 
-  // 4. Laddning
+  // 4. Laddning. Laddarnas status läses varje körning (även i testläge, det är bara läsning).
+  const devs: Record<string, Zaptec | ChargeAmps | null> = {};
+  for (const c of cfg.chargers) {
+    devs[c.name] = c.type === "zaptec"
+      ? (sec.zaptec_user && sec.zaptec_password ? new Zaptec(sec.zaptec_user, sec.zaptec_password, c.id) : null)
+      : (sec.chargeamps_user && sec.chargeamps_password && sec.chargeamps_api_key
+        ? new ChargeAmps(sec.chargeamps_user, sec.chargeamps_password, sec.chargeamps_api_key, c.id, c.connector ?? 1) : null);
+  }
+  state.charger_status ??= {};
+  await Promise.all(cfg.chargers.map(async (c) => {
+    const d = devs[c.name];
+    if (!d) return;
+    try { state.charger_status[c.name] = await d.status(); }
+    catch (e) { errors[`${c.name} status`] = String(e); }
+  }));
   state.sent ??= {};
   const mode = (n: string) => settings.charger_mode?.[n] ?? "auto";
   const wants = (n: string) => mode(n) !== "auto" ? mode(n) === "on" : L.planActive(state.plans[n], now, slotMin);
@@ -161,13 +175,10 @@ export async function tick(now = new Date()) {
       : ({ on: "Du valde Ladda nu", off: "Du valde Stoppa" } as Record<string, string>)[mode(c.name)] ?? (amps ? "Enligt planen (billig el)" : "Planen är klar eller dyr period");
     try {
       if (!dry) {
-        if (c.type === "zaptec") {
-          if (!sec.zaptec_user || !sec.zaptec_password) throw new Error("Zaptec-inloggning saknas");
-          await new Zaptec(sec.zaptec_user, sec.zaptec_password, c.id).setCurrent(amps, (prev?.a ?? 0) === 0);
-        } else {
-          if (!sec.chargeamps_user || !sec.chargeamps_password || !sec.chargeamps_api_key) throw new Error("Charge Amps-inloggning saknas");
-          await new ChargeAmps(sec.chargeamps_user, sec.chargeamps_password, sec.chargeamps_api_key, c.id, c.connector ?? 1).setCurrent(amps);
-        }
+        const d = devs[c.name];
+        if (!d) throw new Error(c.type === "zaptec" ? "Zaptec-inloggning saknas" : "Charge Amps-inloggning saknas");
+        if (d instanceof Zaptec) await d.setCurrent(amps, (prev?.a ?? 0) === 0);
+        else await d.setCurrent(amps);
       }
       state.sent[c.name] = { a: amps, ts: now.toISOString() };
       await logEvent(c.name, "laddström A", amps, (dry ? "Testläge: " : "") + why);

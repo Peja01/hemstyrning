@@ -135,3 +135,12 @@ Deno.test("PKCE-utmaning (SHA-256, base64url)", async () => {
   const { pkceChallenge } = await import("../_shared/vehicles.ts");
   assertEquals(await pkceChallenge("dBjftJeZ4CVP-mJ92K9qA7d1Wf8QQHr5FHm1-7m8D2c"), "ClnxhgLuGD6ZvbBjCIp7-5tJ6zAq-s8Jkh-psH0O7sw");
 });
+
+Deno.test("laddarnas status tolkas lika för Zaptec och Charge Amps", async () => {
+  const { zaptecMode, chargeAmpsMode } = await import("../_shared/devices.ts");
+  assertEquals([1, 2, 3, 5, 0].map((x) => zaptecMode(x)), ["ingen_bil", "ansluten", "laddar", "klar", "okand"]);
+  assertEquals(zaptecMode(3, false), "offline");
+  assertEquals(["Available", "Connected", "Charging", "Finishing", "SuspendedEV", "Error"].map((x) => chargeAmpsMode(x)),
+    ["ingen_bil", "ansluten", "laddar", "klar", "klar", "fel"]);
+  assertEquals(chargeAmpsMode("Charging", false), "offline");
+});
