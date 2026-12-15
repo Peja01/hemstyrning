@@ -6,6 +6,7 @@ import { cronKey, effectiveConfig, getSecret, loadAll, loadSecrets, logEvent, sa
 import { fetchCars, refreshTokens, TokenExpired, type Tokens } from "../_shared/vehicles.ts";
 
 const WRITE_INTERVAL_MS = 60e3;
+const hhmm = (iso: string) => { const t = L.local(new Date(iso)); return `${String(t.h).padStart(2, "0")}:${String(t.mi).padStart(2, "0")}`; };
 const CARS_INTERVAL_MS = 10 * 60e3;
 
 /** Läser bilarnas batterinivå via Tibber Data API var 10:e minut. */
@@ -185,8 +186,12 @@ export async function tick(now = new Date()) {
     } catch (e) { errors[c.name] = String(e); }
   }
 
-  // 5. Värmepump och elpatron var 5:e minut
-  if (l.mi % 5 === 0 || !state.heat) {
+  // 5. Värmepump och elpatron var 5:e minut, och direkt när extra varmvatten slås på eller av
+  const hotWater = L.hotWaterActive(settings, now);
+  const hwParam = cfg.heatpump.hot_water_param ?? "";
+  const hwSent: { on: boolean; ts: string } | undefined = state.sent_hot_water;
+  const hwChanged = !!hwParam && (hwSent?.on ?? false) !== hotWater;
+  if (l.mi % 5 === 0 || !state.heat || hwChanged || (state.heat?.hot_water ?? false) !== hotWater) {
     let hpDev: MyUplink | null = null;
     if (sec.myuplink_client_id && sec.myuplink_client_secret) {
       hpDev = new MyUplink(sec.myuplink_client_id, sec.myuplink_client_secret, cfg.heatpump.device_id);
@@ -197,8 +202,19 @@ export async function tick(now = new Date()) {
       } catch (e) { errors.innetemp = String(e); }
     }
     const d = L.heatDecision(cfg.heatpump, L.heatStepNow(state.heat_plan, now), state.indoor_c ?? null,
-      settings.heat_mode ?? "auto", settings.addition_mode ?? "auto", state.peak_tight);
-    state.heat = d;
+      settings.heat_mode ?? "auto", settings.addition_mode ?? "auto", state.peak_tight, hotWater);
+    state.heat = { ...d, hot_water: hotWater };
+    try {
+      // Extra varmvatten: skickas när läget ändras, och igen var 2:a timme medan det pågår
+      const resend = hotWater && hwSent?.on && now.getTime() - Date.parse(hwSent.ts) > L.HOT_WATER_RESEND_MS;
+      if (hwParam && (hwChanged || resend)) {
+        const v = hotWater ? (cfg.heatpump.hot_water_on_value ?? 1) : (cfg.heatpump.hot_water_off_value ?? 0);
+        if (hpDev && !dry) await hpDev.setPoint(hwParam, v);
+        state.sent_hot_water = { on: hotWater, ts: now.toISOString() };
+        if (!resend) await logEvent("varmvatten", hotWater ? "extra på" : "extra av", v, (dry || !hpDev ? "Testläge: " : "")
+          + (hotWater ? `Du valde extra varmvatten till kl ${L.local(new Date(settings.hot_water_until!)).date === l.date ? "" : "i morgon "}${hhmm(settings.hot_water_until!)}` : "Extra varmvatten klart"));
+      }
+    } catch (e) { errors.varmvatten = String(e); }
     try {
       if (d.offset !== state.sent_offset) {
         if (hpDev && !dry) await hpDev.setPoint(cfg.heatpump.offset_param, d.offset);

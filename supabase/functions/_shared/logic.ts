@@ -18,6 +18,8 @@ export interface HeatCfg {
   device_id?: string; offset_param: string; min_offset: number; max_offset: number; preheat_below_c: number;
   indoor_temp_param: string; min_indoor_c: number; max_indoor_c: number;
   addition_param: string; addition_on_value: number; addition_off_value: number;
+  /** Extra varmvatten (NIBE "Tillfällig lyx", t.ex. 48132 på F-serien, 50004 på S-serien). Tomt = styrs inte. */
+  hot_water_param?: string; hot_water_on_value?: number; hot_water_off_value?: number;
 }
 export interface Config {
   area: string; lat: number; lon: number; dry_run: boolean; charging_capacity_kw: number;
@@ -28,6 +30,7 @@ export interface Settings {
   energy_kwh?: Record<string, number>; ready_by?: Record<string, string>;
   heat_mode?: "auto" | "komfort"; addition_mode?: "auto" | "on" | "off"; min_indoor_c?: number | null;
   target_soc?: Record<string, number>;
+  hot_water_until?: string | null;   // extra varmvatten till denna tid (ISO), null = av
 }
 export interface PriceSlot { start: Date; end: Date; sek: number }
 export interface WeatherPoint { time: Date; temp: number }
@@ -199,8 +202,15 @@ export function heatStepNow(steps: HeatStep[], now: Date): HeatStep | null {
   const c = steps.filter((s) => Date.parse(s.start) <= now.getTime());
   return c.length ? c[c.length - 1] : null;
 }
+/** Om extra varmvatten är beställt just nu. */
+export function hotWaterActive(s: Settings, now: Date): boolean {
+  return !!s.hot_water_until && Date.parse(s.hot_water_until) > now.getTime();
+}
+/** Hur ofta påslaget skickas igen medan extra varmvatten pågår (pumpens egen timer kan vara kortare). */
+export const HOT_WATER_RESEND_MS = 2 * 3600e3;
+
 export interface HeatDecision { offset: number; addition_on: boolean; reason: string; safety: boolean }
-export function heatDecision(hp: HeatCfg, step: HeatStep | null, indoor: number | null, mode = "auto", additionMode = "auto", peakTight = false): HeatDecision {
+export function heatDecision(hp: HeatCfg, step: HeatStep | null, indoor: number | null, mode = "auto", additionMode = "auto", peakTight = false, hotWater = false): HeatDecision {
   let offset = step?.offset ?? 0, reason = step?.reason ?? "Inga priser ännu: värmer som vanligt.";
   if (mode === "komfort" && offset < 0) [offset, reason] = [0, "Komfortläge: sänker inte värmen."];
   if (indoor != null) {
@@ -209,6 +219,9 @@ export function heatDecision(hp: HeatCfg, step: HeatStep | null, indoor: number 
     if (indoor < hp.min_indoor_c + 0.5 && offset < 0) [offset, reason] = [0, `Inne är det ${sv(indoor, 1)} °C, nära lägsta gränsen: sänker inte värmen.`];
     else if (indoor > hp.max_indoor_c && offset > 0) [offset, reason] = [0, `Inne är det ${sv(indoor, 1)} °C, varmt nog: förvärmer inte.`];
   }
+  // Extra varmvatten värms med elspetsen, så elpatronen får gå även om auto annars hade blockerat den.
+  if (hotWater && additionMode === "auto") return { offset, addition_on: true, safety: false,
+    reason: `${reason} Extra varmvatten pågår: elpatronen får gå.` };
   const add = additionMode === "on" ? true : additionMode === "off" ? false : !(peakTight || offset < 0);
   return { offset, addition_on: add, reason, safety: false };
 }

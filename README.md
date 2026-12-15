@@ -30,6 +30,13 @@ aldrig, och över maxgränsen förvärms det inte. Läget **Komfort** sänker al
 tvingas till Tillåt eller Blockera. Kräver att `addition_param` pekar på pumpens parameter för
 elpatronens max effekt.
 
+**Extra varmvatten:** knappen på Hem och under Värmepump slår på pumpens extra varmvatten
+(NIBE "Tillfällig lyx", som värmer med elspetsen) i 3, 6 eller 12 timmar, eller stänger av det.
+Under tiden får elpatronen gå även om Auto annars hade blockerat den (Blockera vinner ändå).
+Påslaget skickas igen varannan timme medan det pågår, och avstängningen när tiden är slut.
+Ställ in parametern under Inställningar, Avancerat: `48132` på F-serien (värde 1 = 3 timmar,
+4 = engångshöjning) eller `50004` på S-serien (värde 1 = på). Tomt = styrs inte.
+
 **Värmepump:** billigaste fjärdedelen av perioderna höjer förskjutningen (upp till +2 när det
 är kallare än 5 °C), dyraste fjärdedelen sänker den (−3, men bara −1 under −15 °C). Är
 prisskillnaden liten görs inget.
