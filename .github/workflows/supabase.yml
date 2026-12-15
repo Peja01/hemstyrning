@@ -40,12 +40,12 @@ jobs:
               "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
               -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @-
           }
-          # Första gången: de två första filerna kördes för hand när schemat skapades.
+          # Första gången: filerna som redan kördes för hand markeras som körda.
           q "create table if not exists hem.migrations (name text primary key, applied_at timestamptz not null default now());
              alter table hem.migrations enable row level security;
              revoke all on hem.migrations from public, anon, authenticated;
              insert into hem.migrations (name)
-               select n from unnest(array['20261212170000_hem_schema.sql','20261212170100_hem_cron.sql']) n
+               select n from unnest(array['20261212170000_hem_schema.sql','20261212170100_hem_cron.sql','20261215080000_hem_chat.sql']) n
                where not exists (select 1 from hem.migrations)
              on conflict do nothing;" > /dev/null
           done=$(q "select coalesce(json_agg(name), '[]') as names from hem.migrations" | jq -r '.[0].names[]')
