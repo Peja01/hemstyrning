@@ -12,6 +12,7 @@ export interface Tariff {
 export interface ChargerCfg {
   name: string; type: "zaptec" | "chargeamps"; car?: string; id?: string; connector?: number;
   phases: number; min_a: number; max_a: number; priority: number; energy_kwh: number; ready_by: string;
+  vehicle?: string; battery_kwh?: number;   // bil i Tibber-kontot (enhets-id, tomt = automatiskt) och batteristorlek
 }
 export interface HeatCfg {
   device_id?: string; offset_param: string; min_offset: number; max_offset: number; preheat_below_c: number;
@@ -26,6 +27,7 @@ export interface Settings {
   charger_mode?: Record<string, "auto" | "on" | "off">; priority?: string | null;
   energy_kwh?: Record<string, number>; ready_by?: Record<string, string>;
   heat_mode?: "auto" | "komfort"; addition_mode?: "auto" | "on" | "off"; min_indoor_c?: number | null;
+  target_soc?: Record<string, number>;
 }
 export interface PriceSlot { start: Date; end: Date; sek: number }
 export interface WeatherPoint { time: Date; temp: number }
@@ -244,4 +246,73 @@ export function yearBefore(p: Period): Period {
   if (p.unit === "week") return period("week", dayOf(new Date(p.from.getTime() - 364 * 86400e3 + 12 * 3600e3))); // samma veckonummer
   const [y, mo, d] = p.start.split("-").map(Number);
   return period(p.unit, `${y - 1}-${String(mo).padStart(2, "0")}-${String(p.unit === "day" ? d : 1).padStart(2, "0")}`);
+}
+
+// ---- elbilar ------------------------------------------------------------------
+/** En bil som den syns i Tibber Data API. */
+export interface Car {
+  id: string; name: string; brand: string; model: string; vin: string;
+  soc: number | null; target_soc: number | null; range_km: number | null;
+  plug: string | null; charging: string | null; ts: string;
+}
+const DEFAULT_BATTERY: [RegExp, number][] = [[/ev6/i, 77], [/c4|citro/i, 50], [/kia/i, 64]];
+/** Användbar batteristorlek i kWh: från konfigurationen, annars en gissning utifrån bilmodellen. */
+export function batteryKwh(c: ChargerCfg, car?: Car | null): number {
+  if (c.battery_kwh) return c.battery_kwh;
+  const txt = `${car?.brand ?? ""} ${car?.model ?? ""} ${car?.name ?? ""} ${c.car ?? ""}`;
+  return DEFAULT_BATTERY.find(([re]) => re.test(txt))?.[1] ?? 60;
+}
+/** Energi från elnätet för att gå från soc till target (laddförluster ca 10 %). */
+export function needKwh(soc: number, target: number, battery: number, eff = 0.9): number {
+  return Math.round(Math.max(0, (target - soc) / 100 * battery / eff) * 10) / 10;
+}
+// deno-lint-ignore no-explicit-any
+export function parseVehicle(d: any, now = new Date()): Car {
+  const caps: { id: string; value: unknown; unit?: string }[] = d.capabilities ?? d.Capabilities ?? [];
+  const cap = (id: string) => caps.find((c: any) => (c.id ?? c.ID) === id) as any;
+  const n = (id: string) => { const c = cap(id); const v = Number(c?.value ?? c?.Value); return c && Number.isFinite(v) ? v : null; };
+  const s = (id: string) => { const c = cap(id); const v = c?.value ?? c?.Value; return typeof v === "string" ? v : null; };
+  let range = n("range.remaining");
+  const ru = String(cap("range.remaining")?.unit ?? "");
+  if (range != null) range = ru === "m" ? range / 1000 : /^mi/.test(ru) ? range * 1.609344 : range;
+  const info = d.info ?? d.Info ?? {};
+  const ext = String(d.externalId ?? d.ExternalID ?? "");
+  return {
+    id: String(d.id ?? d.ID ?? ""), name: String(info.name ?? info.Name ?? "").trim(),
+    brand: String(info.brand ?? info.Brand ?? "").trim(), model: String(info.model ?? info.Model ?? "").trim(),
+    vin: ext.includes(":") ? ext.split(":").slice(1).join(":") : ext,
+    soc: n("storage.stateOfCharge"), target_soc: n("storage.targetStateOfCharge"),
+    range_km: range == null ? null : Math.round(range),
+    plug: s("connector.status"), charging: s("charging.status"), ts: now.toISOString(),
+  };
+}
+const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+/** Vilken bil hör till vilken laddare: valt id först, sedan bilmärke/modell i laddarens bilnamn, sist i tur och ordning. */
+export function matchCars(chargers: ChargerCfg[], cars: Car[]): Record<string, Car | null> {
+  const out: Record<string, Car | null> = {}, used = new Set<string>();
+  for (const c of chargers) {
+    const car = c.vehicle ? cars.find((x) => x.id === c.vehicle || x.vin === c.vehicle) : undefined;
+    out[c.name] = car ?? null;
+    if (car) used.add(car.id);
+  }
+  for (const c of chargers) {
+    if (out[c.name] || c.vehicle) continue;
+    const want = norm(c.car ?? "");
+    const car = cars.find((x) => !used.has(x.id) && want && [x.brand, x.model, x.name].some((t) => {
+      const v = norm(t); return v.length > 1 && (want.includes(v) || v.includes(want));
+    }));
+    if (car) { out[c.name] = car; used.add(car.id); }
+  }
+  return out;
+}
+/** Energibehov per laddare: från bilens batterinivå när den är känd och färsk, annars det inställda värdet. */
+export function energyNeeds(chargers: ChargerCfg[], s: Settings, cars: Record<string, Car | null>, now: Date, maxAgeH = 12): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const c of chargers) {
+    const car = cars[c.name];
+    const fresh = car && car.soc != null && now.getTime() - Date.parse(car.ts) < maxAgeH * 3600e3;
+    if (fresh) out[c.name] = needKwh(car!.soc!, s.target_soc?.[c.name] ?? 80, batteryKwh(c, car));
+    else out[c.name] = s.energy_kwh?.[c.name] ?? c.energy_kwh;
+  }
+  return out;
 }

@@ -8,8 +8,12 @@ export const SECRET_NAMES = [
   "tibber_token", "tibber_home_id", "zaptec_user", "zaptec_password",
   "chargeamps_user", "chargeamps_password", "chargeamps_api_key",
   "myuplink_client_id", "myuplink_client_secret", "saj_user", "saj_password",
+  "tibber_client_id", "tibber_client_secret",
 ] as const;
 export type SecretName = typeof SECRET_NAMES[number];
+/** Hemligheter som bara servern skriver (aldrig via appen). */
+export const INTERNAL_SECRETS = ["tibber_tokens", "tibber_oauth"] as const;
+export type InternalSecret = typeof INTERNAL_SECRETS[number];
 
 /** Hemligheter: först Edge Function-secrets (VERSALER), annars Vault ("hem_" + namn). */
 export async function loadSecrets(): Promise<Record<SecretName, string | undefined>> {
@@ -19,7 +23,11 @@ export async function loadSecrets(): Promise<Record<SecretName, string | undefin
   for (const n of SECRET_NAMES) out[n] = Deno.env.get(n.toUpperCase()) || vault.get(n) || undefined;
   return out;
 }
-export async function setSecret(name: SecretName, value: string) {
+export async function getSecret(name: SecretName | InternalSecret): Promise<string | undefined> {
+  const [r] = await sql`select decrypted_secret from vault.decrypted_secrets where name = ${"hem_" + name}`;
+  return r?.decrypted_secret ?? undefined;
+}
+export async function setSecret(name: SecretName | InternalSecret, value: string) {
   const full = "hem_" + name;
   const [row] = await sql`select id from vault.secrets where name = ${full}`;
   if (row) await sql`select vault.update_secret(${row.id}, ${value})`;

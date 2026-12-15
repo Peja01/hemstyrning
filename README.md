@@ -37,6 +37,21 @@ prisskillnaden liten görs inget.
 **Effektmål:** om månaden redan har sina N toppar över målet höjs målet till den lägsta av
 dem, eftersom det inte lönar sig att hålla sig längre ner.
 
+## Elbilarnas batterinivå (Kia EV6, Citroën ë-C4)
+
+Bilarna läses via **Tibber Data API**, Tibbers officiella och kostnadsfria API. Tibber har redan avtal med biltillverkarna,
+så vi slipper inofficiella Kia Connect- och MyCitroën-gränssnitt som ofta slutar fungera. Inget Tibber-elavtal krävs.
+
+1. Lägg till bilarna i Tibber-appen (Kia Connect- respektive MyCitroën-inloggning). Stäng av Tibbers egen smartladdning för dem,
+   annars styr två system samma bil.
+2. Logga in på https://data-api.tibber.com/clients/manage och skapa en klient. Som *Redirect URI* anges adressen som visas
+   i appen under Inställningar → Elbilar via Tibber (`https://<projekt>.supabase.co/functions/v1/hem-api/tibber/callback`).
+3. Klistra in klient-id och klienthemlighet i appen, spara och tryck **Logga in hos Tibber**.
+
+`hem-tick` hämtar batterinivå, räckvidd och om kabeln sitter i var 10:e minut. Bilen kopplas till laddaren efter bilmärke
+(eller välj under Avancerat). När batterinivån är känd ställer man in "Ladda till 80 %" i stället för kWh, och planen räknar
+ut energin som behövs: (mål − nu) × batteri ÷ 0,9. Är nivån äldre än 12 timmar används inställda kWh som förut.
+
 ## Loggning
 
 Allt sparas i `data/historik.db` (SQLite):

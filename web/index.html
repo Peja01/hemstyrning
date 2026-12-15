@@ -104,6 +104,13 @@ button.pri{background:var(--acc);color:var(--acct);border-color:var(--acc)}
 .grp{border-top:1px solid var(--bd);padding-top:14px;margin-top:14px}
 .grp:first-of-type{border-top:0;margin-top:6px;padding-top:0}
 .ok{color:var(--acc);font-weight:600}
+.cst{display:flex;align-items:center;gap:8px;font-size:14px;margin-top:8px}
+.cst .led{width:9px;height:9px;border-radius:50%;background:var(--mut);flex:none}
+.cst.on .led{background:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent)}
+.cst.wait .led{background:#d9a400}.cst.bad .led{background:#c0392b}
+.bat{display:flex;align-items:center;gap:10px;font-size:14px;flex:1}
+.bat .tr{width:70px;height:10px;border-radius:5px;background:var(--bd);overflow:hidden;flex:none}
+.bat .tr i{display:block;height:100%;background:var(--acc)}
 .gear{background:none;border:0;padding:0;width:44px;min-height:44px;color:var(--ink);display:inline-flex;align-items:center;justify-content:center}
 details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .login{max-width:400px;margin:10vh auto 0}
@@ -122,7 +129,7 @@ textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 <body>
 <header class="top">
  <span class="lg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>
- <div style="flex:1"><h1 id="ttl">Hem</h1><small id="sub">Värmepump och elbilar</small></div>
+ <div style="flex:1"><h1 id="ttl">Hem</h1><small id="sub">Värmepump och laddare</small></div>
  <span id="dry" class="pill"></span>
  <a class="gear" href="#forslag" aria-label="Förslag till Claude" id="chatBtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></a>
  <a class="gear" href="#installningar" aria-label="Inställningar" id="gearBtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a>
@@ -227,7 +234,7 @@ textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 
 <nav class="tabs" aria-label="Meny">
  <a href="#hem" data-v="hem"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Hem</a>
- <a href="#bilar" data-v="bilar"><svg viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v3h-3v-2H6v2H3zM7.5 13.5h.01M16.5 13.5h.01"/></svg>Bilar</a>
+ <a href="#bilar" data-v="bilar"><svg viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v3h-3v-2H6v2H3zM7.5 13.5h.01M16.5 13.5h.01"/></svg>Laddare</a>
  <a href="#varme" data-v="varme"><svg viewBox="0 0 24 24"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg>Värme</a>
  <a href="#plan" data-v="plan"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Plan</a>
  <a href="#historik" data-v="historik"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>Historik</a>
@@ -277,6 +284,8 @@ const API = window.DEMO_API || {
   settings: b => post('settings', b),
   config: b => post('config', b),
   secrets: b => post('secrets', b),
+  tibberConnect: b => post('tibber/connect', b),
+  tibberRefresh: () => post('tibber/refresh', {}),
   csv: t => call(`export/${t}.csv`).then(r => r.blob()),
   live: HC ? () => call('live').then(r => r.json()) : null,
   power: HC ? () => call('power').then(r => r.json()) : null,
@@ -296,6 +305,26 @@ function nextSlot(c, t) {
   const now = new Date(t).getTime();
   const k = Object.keys(c.planned_kw).map(x => new Date(x).getTime()).filter(x => x > now).sort((a,b) => a-b);
   return k.length ? new Date(k[0]) : null;
+}
+const PLUG = {connected: 'kabeln i', disconnected: 'ingen kabel'};
+function carBattery(c) {
+  const v = c.vehicle; if (!v || v.soc == null) return '';
+  const parts = [`Batteri ${num(v.soc,0)} %`];
+  if (v.range_km != null) parts.push(`cirka ${v.range_km} km`);
+  if (PLUG[v.plug]) parts.push(PLUG[v.plug]);
+  const age = (Date.now() - Date.parse(v.ts)) / 60e3;
+  return `<div class="row"><div class="bat"><div class="tr"><i style="width:${Math.max(0, Math.min(100, v.soc))}%"></i></div><span>${parts.join(' · ')}</span></div></div>`
+    + (age > 12*60 ? '<small>Batterinivån är gammal. Appen använder inställd energi tills bilen hörs av igen.</small>' : '');
+}
+const CHARGER = {zaptec: 'Zaptec Go 2', chargeamps: 'Charge Amps Halo'};
+const CMODE = {ingen_bil: ['Ingen bil ansluten', 'idle'], ansluten: ['Bil ansluten, laddar inte', 'wait'], laddar: ['Laddar', 'on'],
+  klar: ['Bilen är fulladdad eller pausad', 'wait'], fel: ['Fel på laddaren', 'bad'], offline: ['Laddaren är offline', 'bad'], okand: ['Okänt läge', 'idle']};
+function chargerLine(c) {
+  const st = c.charger; if (!st) return '';
+  const [txt, k] = CMODE[st.mode] || CMODE.okand, parts = [txt];
+  if (st.mode === 'laddar' && st.power_w != null) parts.push(`${num(st.power_w/1000)} kW`);
+  if (st.session_kwh != null && st.mode !== 'ingen_bil') parts.push(`${num(st.session_kwh)} kWh denna laddning`);
+  return `<div class="cst ${k}"><span class="led"></span>${parts.join(' · ')}</div>`;
 }
 function carStatus(c, d) {
   if (c.mode === 'off') return ['Stoppad. Laddar inte förrän du väljer Auto eller Ladda nu.', 'warn'];
@@ -327,12 +356,16 @@ function renderCars(d) {
   $('cars').innerHTML = Object.entries(d.chargers).map(([n, c], i) => {
     const [st, cls] = carStatus(c, d), pri = d.priority === n;
     return `<div class="dev">
-      <div class="row"><div class="name"><span class="dot" style="background:${CAR[i%2]}"></span>${esc(c.car)} <small style="font-weight:400">${esc(n)}</small></div>
+      <div class="row"><div class="name"><span class="dot" style="background:${CAR[i%2]}"></span>${esc(CHARGER[c.type] || n)} <small style="font-weight:400">${esc(c.car)}</small></div>
       <button class="star ${pri?'on':''}" aria-pressed="${pri}" data-act="prio" data-n="${esc(n)}">${STAR}${pri?'Prioriterad':'Prioritera'}</button></div>
+      ${chargerLine(c)}
+      ${carBattery(c)}
       <div class="status ${cls}">${esc(st)}</div>
       <div class="row">${seg([['auto','Auto'],['on','Ladda nu'],['off','Stoppa']], c.mode, 'mode:'+esc(n))}</div>
       <div class="row">
-        <div><span class="lb">Ladda</span><div class="step"><button data-act="kwh" data-n="${esc(n)}" data-v="-5" aria-label="Minska">−</button><b>${num(c.energy_kwh,0)} kWh</b><button data-act="kwh" data-n="${esc(n)}" data-v="5" aria-label="Öka">+</button></div></div>
+        ${c.vehicle && c.vehicle.soc != null && (Date.now() - Date.parse(c.vehicle.ts)) < 12*3600e3
+          ? `<div><span class="lb">Ladda till</span><div class="step"><button data-act="soc" data-n="${esc(n)}" data-v="-5" aria-label="Minska">−</button><b>${num(c.target_soc,0)} %</b><button data-act="soc" data-n="${esc(n)}" data-v="5" aria-label="Öka">+</button></div><small>${c.need_kwh > 0 ? `cirka ${num(c.need_kwh,0)} kWh` : 'redan klar'}</small></div>`
+          : `<div><span class="lb">Ladda</span><div class="step"><button data-act="kwh" data-n="${esc(n)}" data-v="-5" aria-label="Minska">−</button><b>${num(c.energy_kwh,0)} kWh</b><button data-act="kwh" data-n="${esc(n)}" data-v="5" aria-label="Öka">+</button></div></div>`}
         <div><span class="lb">Klar kl</span><select data-act="ready" data-n="${esc(n)}">${TIMES.map(t => `<option ${t===c.ready_by?'selected':''}>${t}</option>`).join('')}</select></div>
       </div></div>`;
   }).join('');
@@ -527,28 +560,40 @@ new ResizeObserver(spark).observe($('spark'));
 // ---- inställningar ----------------------------------------------------------
 const ACCTS = [
   ['Tibber Pulse', 'Logga in på developer.tibber.com med ditt Tibber-konto och tryck Create token. Hemmet hittas automatiskt.', [['tibber_token','Token','password']]],
-  ['Zaptec Go', 'Samma inloggning som i Zaptec-appen.', [['zaptec_user','E-post','email'], ['zaptec_password','Lösenord','password']]],
+  ['Zaptec Go 2', 'Samma inloggning som i Zaptec-appen.', [['zaptec_user','E-post','email'], ['zaptec_password','Lösenord','password']]],
   ['Charge Amps Halo', 'Inloggning från Charge Amps-appen. API-nyckel får du från Charge Amps support.', [['chargeamps_user','E-post','email'], ['chargeamps_password','Lösenord','password'], ['chargeamps_api_key','API-nyckel','password']]],
   ['SAJ solceller', 'Samma e-post och lösenord som i Elekeeper-appen. Produktionen hämtas var 5:e minut.', [['saj_user','E-post','email'], ['saj_password','Lösenord','password']]],
   ['NIBE myUplink', 'Skapa en app på dev.myuplink.com och klistra in id och hemlighet. Styrning kräver myUplink Premium.', [['myuplink_client_id','Klient-id','text'], ['myuplink_client_secret','Klienthemlighet','password']]],
+  ['Elbilar via Tibber', 'Läser bilarnas batterinivå så att laddningen räcker precis. 1) Lägg till bilarna i Tibber-appen (Kia Connect och MyCitroën-inloggning). Stäng av Tibbers egen smartladdning för dem. 2) Logga in på data-api.tibber.com/clients/manage, skapa en klient och klistra in adressen nedan som Redirect URI. 3) Spara klient-id och hemlighet här och tryck Logga in hos Tibber.', [['tibber_client_id','Klient-id','text'], ['tibber_client_secret','Klienthemlighet','password']], 'cars'],
 ];
+function carsBlock(tc) {
+  if (!tc) return '';
+  const list = tc.cars.length ? tc.cars.map(c => `${esc(c.name || c.brand)}${c.soc != null ? ` (${num(c.soc,0)} %)` : ''}`).join(', ') : 'inga bilar hittade ännu';
+  return `${field('s_redirect', 'Redirect URI (kopiera till Tibber)', 'text', tc.redirect_uri)}
+    ${tc.linked ? `<small style="display:block;margin-top:8px">Kopplat. Bilar: ${list}.</small>` : ''}
+    ${tc.error ? `<div class="status bad" style="margin-top:8px">${esc(tc.error)}</div>` : ''}
+    <div class="row" style="margin-top:10px"><button data-act="tibberlogin">${tc.linked ? 'Logga in hos Tibber igen' : 'Logga in hos Tibber'}</button>${tc.linked ? '<button data-act="tibberrefresh">Hämta nu</button>' : ''}</div>`;
+}
 const field = (id, label, type, val = '', ph = '') => `<div class="f"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off"${type==='number'?' inputmode="decimal" step="any"':''}></div>`;
 function renderSettings(d) {
-  if (document.activeElement && document.activeElement.closest('#v-installningar input')) return; // skriv inte över medan man skriver
+  if (document.activeElement && document.activeElement.closest('#v-installningar input, #v-installningar select')) return; // skriv inte över medan man skriver
   $('dryCtl').innerHTML = d.config ? seg([['true','Testläge'],['false','Aktiv']], String(d.dry_run), 'dry') : '<small>Ändras i config.yaml på servern.</small>';
   const sec = d.secrets, cfg = d.config;
   $('acctCard').hidden = !sec;
-  if (sec) $('accts').innerHTML = ACCTS.map(([name, help, fs], i) => {
-    const done = fs.every(([k]) => sec[k]);
+  if (sec) $('accts').innerHTML = ACCTS.map(([name, help, fs, extra], i) => {
+    const done = fs.every(([k]) => sec[k]) && (extra !== 'cars' || (d.tibber_cars && d.tibber_cars.linked));
     return `<div class="grp"><div class="row"><b>${name}</b><span class="${done ? 'ok' : 'm'}">${done ? '✓ Inlagt' : 'Saknas'}</span></div><small>${help}</small>
       ${fs.map(([k, l, t]) => field('s_' + k, l, t, '', sec[k] ? '•••••• (sparat)' : '')).join('')}
-      <button class="pri" style="margin-top:10px" data-act="saveacct" data-v="${i}">Spara ${name}</button></div>`;
+      <button class="pri" style="margin-top:10px" data-act="saveacct" data-v="${i}">Spara ${name}</button>${extra === 'cars' ? carsBlock(d.tibber_cars) : ''}</div>`;
   }).join('');
   $('limits').innerHTML = cfg ? field('c_target', 'Mål för effekttoppar (kW)', 'number', cfg.target_kw) + field('c_fuse', 'Huvudsäkring (A)', 'number', cfg.main_fuse_a)
     + field('c_cap', 'Max laddeffekt för båda bilarna tillsammans (kW)', 'number', cfg.charging_capacity_kw)
     + field('c_fee', 'Effektavgift (kr per kW och månad)', 'number', cfg.price_per_kw)
     + '<button class="pri" style="margin-top:10px" data-act="savelim">Spara</button>' : '<small>Ändras i config.yaml på servern.</small>';
-  $('adv').innerHTML = cfg ? cfg.chargers.map(c => field('c_id_' + c.name, `${esc(c.car)} (${esc(c.name)}): laddar-id`, 'text', c.id)).join('')
+  const carOpts = (d.tibber_cars && d.tibber_cars.cars) || [];
+  $('adv').innerHTML = cfg ? cfg.chargers.map(c => field('c_id_' + c.name, `${esc(c.car)} (${esc(c.name)}): laddar-id`, 'text', c.id)
+      + (carOpts.length ? `<div class="f"><label for="c_veh_${esc(c.name)}">${esc(c.name)}: bil i Tibber</label><select id="c_veh_${esc(c.name)}"><option value="">Automatiskt (efter bilmärke)</option>${carOpts.map(v => `<option value="${esc(v.id)}" ${v.id===c.vehicle?'selected':''}>${esc(v.name || v.brand)}</option>`).join('')}</select></div>` : '')
+      + field('c_bat_' + c.name, `${esc(c.car)}: batteri (kWh, tomt = efter bilmodell)`, 'number', c.battery_kwh ?? '', d.chargers[c.name] ? String(d.chargers[c.name].battery_kwh) : '')).join('')
     + field('c_dev', 'myUplink enhets-id', 'text', cfg.heatpump.device_id)
     + field('c_off', 'Parameter för värmeförskjutning', 'text', cfg.heatpump.offset_param)
     + field('c_in', 'Parameter för innetemperatur (BT50)', 'text', cfg.heatpump.indoor_temp_param)
@@ -568,12 +613,20 @@ document.addEventListener('click', async e => {
     for (const [k] of ACCTS[+b.dataset.v][2]) { const v = $('s_' + k).value.trim(); if (v) body[k] = v; }
     if (!Object.keys(body).length) return flash('Fyll i minst ett fält.', true);
     try { await API.secrets(body); flash('Sparat'); document.activeElement.blur(); load(); setTimeout(load, 6000); } catch (err) { flash(err.message, true); }
+  } else if (a === 'tibberlogin') {
+    try {
+      const r = await API.tibberConnect({return_to: location.href.split('?')[0].split('#')[0]});
+      location.href = r.url;  // i Android-appen öppnas Tibber i webbläsaren
+    } catch (err) { flash(err.message, true); }
+  } else if (a === 'tibberrefresh') {
+    try { await API.tibberRefresh(); flash('Hämtar batterinivåer'); setTimeout(load, 8000); } catch (err) { flash(err.message, true); }
   } else if (a === 'savelim') {
     document.activeElement.blur();
     saveCfg({tariff: {target_kw: $('c_target').value, main_fuse_a: $('c_fuse').value, price_per_kw: $('c_fee').value}, charging_capacity_kw: $('c_cap').value}, 'Sparat');
   } else if (a === 'saveadv') {
     document.activeElement.blur();
-    saveCfg({chargers: D.config.chargers.map(c => ({name: c.name, id: $('c_id_' + c.name).value})),
+    saveCfg({chargers: D.config.chargers.map(c => ({name: c.name, id: $('c_id_' + c.name).value,
+        ...($('c_veh_' + c.name) ? {vehicle: $('c_veh_' + c.name).value} : {}), battery_kwh: $('c_bat_' + c.name).value.trim() || null})),
       heatpump: {device_id: $('c_dev').value, offset_param: $('c_off').value, indoor_temp_param: $('c_in').value, addition_param: $('c_add').value}}, 'Sparat');
   }
 });
@@ -611,6 +664,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.act, n = b.dataset.n, v = b.dataset.v;
   if (a === 'prio') send({priority: D.priority === n ? null : n});
   else if (a.startsWith('mode:')) send({charger_mode: {[a.slice(5)]: v}});
+  else if (a === 'soc') send({target_soc: {[n]: Math.max(20, Math.min(100, D.chargers[n].target_soc + +v))}});
   else if (a === 'kwh') send({energy_kwh: {[n]: Math.max(0, D.chargers[n].energy_kwh + +v)}});
   else if (a === 'min') send({min_indoor_c: D.heat.min_indoor_c + +v});
   else if (a === 'hmode') send({heat_mode: v});
@@ -735,7 +789,7 @@ $('hPrev').onclick = () => { if (HIST.data) { HIST.date = HIST.data.prev; loadPe
 $('hNext').onclick = () => { if (HIST.data) { HIST.date = HIST.data.next; loadPeriod(); } };
 new ResizeObserver(() => HIST.data && renderPeriod()).observe($('hChart'));
 
-const TITLES = {hem:'Hem', bilar:'Elbilar', varme:'Värmepump', plan:'Plan och pris', historik:'Historik', installningar:'Inställningar', forslag:'Förslag'};
+const TITLES = {hem:'Hem', bilar:'Laddare', varme:'Värmepump', plan:'Plan och pris', historik:'Historik', installningar:'Inställningar', forslag:'Förslag'};
 function route() {
   const v = TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'hem';
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
@@ -745,6 +799,9 @@ function route() {
   if (v === 'forslag') loadChat();
 }
 addEventListener('hashchange', route); route();
+{ const q = new URLSearchParams(location.search).get('tibber');
+  if (q) { history.replaceState(null, '', location.pathname + location.hash);
+    setTimeout(() => flash({ok: 'Bilarna är kopplade. Batterinivån hämtas strax.', avbrutet: 'Tibber-inloggningen avbröts.'}[q] || 'Tibber-inloggningen misslyckades. Kontrollera klient-id, hemlighet och redirect URI.', q !== 'ok'), 500); } }
 if (HC && !sess && !window.DEMO_API) showLogin(true); else load().then(liveTick);
 if (!window.DEMO_API) setInterval(() => { if (!HC || sess) { load(); if (location.hash === '#forslag') loadChat(); } }, 15000);
 }
