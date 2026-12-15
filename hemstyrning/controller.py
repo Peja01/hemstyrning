@@ -193,7 +193,8 @@ class Controller:
         )
         min_w = min((c.min_a * 230 * c.phases for c in self.cfg.chargers), default=4140)
         self.state.peak_tight = budget is not None and budget < min_w
-        fuse = peakguard.fuse_headroom_a(self.cfg.tariff.main_fuse_a, live.currents_a, sum(chargers_a.values()))
+        fuse = peakguard.fuse_headroom_a(self.cfg.tariff.main_fuse_a, live.currents_a, sum(chargers_a.values()),
+                                         export_w=live.production_w)
         return peakguard.allocate(states, budget, fuse)
 
     async def control_once(self) -> None:

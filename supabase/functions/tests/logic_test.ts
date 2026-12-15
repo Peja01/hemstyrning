@@ -94,6 +94,33 @@ Deno.test("innetemperatur och elpatron", () => {
   assertEquals(L.heatDecision(HP, step(2), 23.4).offset, 0);
 });
 
+Deno.test("solel på faserna lyfter säkringsgränsen för laddning", () => {
+  // Ingen export: som förut, varje fas räknas som köp.
+  assertEquals(L.fuseHeadroomA(20, [18, 10, null], 10, 1, 0), 11);
+  // Alla faser matar ut 14 A (ca 10 kW sol, 0 kW köp): laddarna får hela säkringen.
+  assertAlmostEquals(L.fuseHeadroomA(20, [14, 14, 14], 0, 1, 14 * 3 * 240)!, 17.3, 0.1); // räknar med 250 V för säkerhets skull
+  // Samma läge med laddaren på 6 A: utrymmet räknas från säkringen, inte från husets totala förbrukning.
+  assertAlmostEquals(L.fuseHeadroomA(20, [8, 8, 8], 6, 1, 8 * 3 * 240)!, 24, 0.1);
+  // Huset köper 15 A per fas trots sol (solen täcker en del): laddaren som drar 16 A kan behålla 20 A nät.
+  assertEquals(L.fuseHeadroomA(20, [15, 15, 15], 16, 1, 0), 20);
+  // Ojämn last: en fas kan köpa. Exporten 2 kW räcker inte för att utesluta det.
+  assertEquals(L.fuseHeadroomA(20, [12, 2, 2], 0, 1, 2000), 11);
+  // Tecken från mätaren (negativt = export) används direkt.
+  assertEquals(L.phaseImportA([-5, 3, 2], 1000), [-5, 3, 2]);
+});
+Deno.test("ett moln: laddningen stryps direkt när nätströmmen går över säkringen", () => {
+  // Laddar 16 A, molnet kommer och fasen visar 24 A köp: laddaren får bara 16 - (24 - 19) = 11 A.
+  assertEquals(L.allocate([st("Halo", 1)], null, L.fuseHeadroomA(20, [24, 22, 23], 16, 1, 0)), { Halo: 11 });
+});
+Deno.test("ladda på solöverskott med marginal mot av och på", () => {
+  const c = (name: string, priority: number, running = false) => ({ name, phases: 3, min_a: 6, max_a: 16, priority, running });
+  assertEquals(L.solarCaps([c("Halo", 1), c("Zaptec", 2)], 5000), { Halo: 7, Zaptec: 0 });
+  assertEquals(L.solarCaps([c("Halo", 1)], 3000), { Halo: 0 });                // för lite för att starta
+  assertEquals(L.solarCaps([c("Halo", 1, true)], 3000), { Halo: 6 });          // men räcker för att fortsätta
+  assertEquals(L.solarCaps([c("Halo", 1, true)], 1500), { Halo: 0 });          // nu är det för molnigt
+  assertEquals(L.solarSurplusW(2000, 0, 4140), 6140);
+  assertEquals(L.allocate([{ ...st("Halo", 1), cap_a: 7 }], null, 19), { Halo: 7 });
+});
 // ---- elbilar via Tibber Data API ----
 const CAR_JSON = { id: "dev-1", externalId: "kia:KNAC381AFR5012345", info: { name: "", brand: "Kia", model: "EV6" },
   capabilities: [

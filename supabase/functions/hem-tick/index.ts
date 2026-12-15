@@ -115,7 +115,7 @@ export async function tick(now = new Date()) {
                     cost_sek = (hem.energy.kwh + excluded.kwh) * coalesce(excluded.sek_per_kwh, hem.energy.sek_per_kwh)`;
         }
       }
-      state.live = { ts: r.timestamp.toISOString(), power_w: r.power_w, currents: r.currents, acc_hour_kwh: r.acc_hour_kwh };
+      state.live = { ts: r.timestamp.toISOString(), power_w: r.power_w, export_w: r.export_w, currents: r.currents, acc_hour_kwh: r.acc_hour_kwh };
       live = [];
     } catch (e) { errors.pulse = String(e); }
   } else errors.pulse = "Tibber-token saknas";
@@ -149,9 +149,22 @@ export async function tick(now = new Date()) {
   }));
   state.sent ??= {};
   const mode = (n: string) => settings.charger_mode?.[n] ?? "auto";
-  const wants = (n: string) => mode(n) !== "auto" ? mode(n) === "on" : L.planActive(state.plans[n], now, slotMin);
+  const planned = (n: string) => mode(n) !== "auto" ? mode(n) === "on" : L.planActive(state.plans[n], now, slotMin);
+  const sentA = (n: string) => state.sent[n]?.a ?? 0;
+  // Solöverskott: laddare i auto utan aktiv plan får ladda på solel som annars skulle säljas.
+  const prevSolar: Record<string, boolean> = state.solar_on ?? {};
+  let solar: Record<string, number> = {};
+  if (live && state.live && cfg.solar_charging !== false) {
+    const solarCs = cfg.chargers.filter((c) => mode(c.name) === "auto" && !planned(c.name));
+    const solarW = solarCs.reduce((s, c) => s + (prevSolar[c.name] ? sentA(c.name) * L.VOLT * c.phases : 0), 0);
+    const surplus = L.solarSurplusW(state.live.export_w ?? 0, state.live.power_w, solarW);
+    solar = L.solarCaps(solarCs.map((c) => ({ name: c.name, phases: c.phases, min_a: c.min_a, max_a: c.max_a,
+      priority: c.name === settings.priority ? 0 : c.priority, running: !!prevSolar[c.name] && sentA(c.name) > 0 })), surplus);
+  }
+  state.solar_on = Object.fromEntries(cfg.chargers.map((c) => [c.name, (solar[c.name] ?? 0) > 0]));
   const cs: L.ChargerState[] = cfg.chargers.map((c) => ({ name: c.name, phases: c.phases, min_a: c.min_a, max_a: c.max_a,
-    priority: c.name === settings.priority ? 0 : c.priority, wants: wants(c.name), current_a: state.sent[c.name]?.a ?? 0 }));
+    priority: c.name === settings.priority ? 0 : c.priority, wants: planned(c.name) || (solar[c.name] ?? 0) > 0,
+    cap_a: planned(c.name) ? undefined : solar[c.name], current_a: sentA(c.name) }));
   let alloc: Record<string, number>;
   if (live && state.live) {
     const chargersW = cs.reduce((s, c) => s + c.current_a * L.VOLT * c.phases, 0);
@@ -159,11 +172,13 @@ export async function tick(now = new Date()) {
       remaining_h: total - elapsed, house_w: state.live.power_w, chargers_w: chargersW });
     const minW = Math.min(...cfg.chargers.map((c) => c.min_a * L.VOLT * c.phases));
     state.peak_tight = budget != null && budget < minW;
-    const fuse = L.fuseHeadroomA(cfg.tariff.main_fuse_a, state.live.currents, cs.reduce((s, c) => s + c.current_a, 0));
+    // Säkringen begränsar bara nätströmmen: solel på samma fas ger laddarna mer utrymme.
+    const fuse = L.fuseHeadroomA(cfg.tariff.main_fuse_a, state.live.currents, cs.reduce((s, c) => s + c.current_a, 0), 1, state.live.export_w ?? 0);
+    state.fuse_headroom_a = fuse;
     alloc = L.allocate(cs, budget, fuse);
   } else {
     state.peak_tight = false;
-    alloc = Object.fromEntries(cs.map((c) => [c.name, c.wants ? c.min_a : 0]));
+    alloc = Object.fromEntries(cs.map((c) => [c.name, planned(c.name) ? c.min_a : 0]));
   }
   state.allocation = alloc;
   for (const c of cfg.chargers) {
@@ -171,7 +186,9 @@ export async function tick(now = new Date()) {
     if (prev && prev.a === amps) continue;
     const lowering = prev && amps < prev.a;
     if (prev && !lowering && now.getTime() - Date.parse(prev.ts) < WRITE_INTERVAL_MS) continue;
-    const why = lowering && cs.find((x) => x.name === c.name)!.wants ? "Effektvakten sänkte för att hålla effekttaket"
+    const st = cs.find((x) => x.name === c.name)!, onSolar = !planned(c.name) && st.wants;
+    const why = onSolar && amps ? "Laddar på solöverskott"
+      : lowering && st.wants ? "Effektvakten sänkte för att hålla effekttaket och huvudsäkringen"
       : ({ on: "Du valde Ladda nu", off: "Du valde Stoppa" } as Record<string, string>)[mode(c.name)] ?? (amps ? "Enligt planen (billig el)" : "Planen är klar eller dyr period");
     try {
       if (!dry) {

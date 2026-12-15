@@ -21,6 +21,8 @@ export interface HeatCfg {
 }
 export interface Config {
   area: string; lat: number; lon: number; dry_run: boolean; charging_capacity_kw: number;
+  /** Ladda på solöverskott även utanför planen (saknas = på). */
+  solar_charging?: boolean;
   tariff: Tariff; chargers: ChargerCfg[]; heatpump: HeatCfg;
 }
 export interface Settings {
@@ -100,7 +102,11 @@ export function effectiveTarget(t: Tariff, peaks: number[]): number {
 }
 
 // ---- effektvakt -------------------------------------------------------------------
-export interface ChargerState { name: string; phases: number; min_a: number; max_a: number; priority: number; wants: boolean; current_a: number }
+export interface ChargerState {
+  name: string; phases: number; min_a: number; max_a: number; priority: number; wants: boolean; current_a: number;
+  /** Tak för laddning som bara går på solöverskott (A). Saknas = inget extra tak. */
+  cap_a?: number;
+}
 
 export function chargerBudgetW(o: { counts: boolean; target_kw: number; used_kwh: number; elapsed_h: number; remaining_h: number; house_w: number; chargers_w: number; margin?: number }): number | null {
   if (!o.counts) return null;
@@ -109,17 +115,65 @@ export function chargerBudgetW(o: { counts: boolean; target_kw: number; used_kwh
   const allowed = budget / Math.max(o.remaining_h, 1 / 60) * 1000;
   return Math.max(0, allowed - Math.max(0, o.house_w - o.chargers_w));
 }
-export function fuseHeadroomA(fuse: number, currents: (number | null)[], chargersA: number, margin = 1): number | null {
+
+/** Spänning för att räkna om exporterad effekt till ström. Hellre för hög än för låg: då räknar vi med mindre
+ * export per fas, och fasen antas köpa mer än den gör. */
+const EXPORT_VOLT = 250;
+
+/**
+ * Övre gräns för strömmen in från nätet per fas (A).
+ * Huvudsäkringen ser bara nätströmmen, och solelen tillverkas innanför den. Pulse mäter strömmen per fas utan
+ * riktning, så en fas som matar ut solel ser ut som en som köper. När Pulse visar export kan högst
+ * summa(fasström) - export/U av strömmen vara köp, och det används som tak per fas. Utan export räknas varje
+ * fas som köp (som förut).
+ */
+export function phaseImportA(currents: (number | null)[], exportW = 0): (number | null)[] {
   const known = currents.filter((c): c is number => c != null);
+  // Saknas export, eller visar mätaren redan riktning (negativ = export), används värdena som de är.
+  if (!known.length || !(exportW > 0) || known.some((c) => c < 0)) return currents;
+  const bound = Math.max(0, known.reduce((s, c) => s + c, 0) - exportW / EXPORT_VOLT);
+  return currents.map((c) => (c == null ? null : Math.min(c, bound)));
+}
+
+/** Hur många ampere laddarna tillsammans får ta per fas utan att nätströmmen går över huvudsäkringen.
+ * Laddarnas egen ström räknas bort från mätningen, och solel på samma fas ger mer utrymme. */
+export function fuseHeadroomA(fuse: number, currents: (number | null)[], chargersA: number, margin = 1, exportW = 0): number | null {
+  const known = phaseImportA(currents, exportW).filter((c): c is number => c != null);
   if (!known.length) return null;
   return Math.max(0, fuse - margin - (Math.max(...known) - chargersA));
 }
+
+/** Solöverskott (W) som laddarna kan ta: export just nu plus det laddarna redan drar, minus köp. */
+export function solarSurplusW(exportW: number, importW: number, chargersW: number): number {
+  return Math.max(0, (exportW || 0) - (importW || 0) + chargersW);
+}
+
+/**
+ * Vilka laddare som ska ladda på solöverskott, och med högst hur många ampere.
+ * Startar när överskottet räcker till minsta ström och fortsätter tills det är under hälften av det,
+ * så att ett kort moln inte slår av och på laddningen.
+ */
+export function solarCaps(cs: { name: string; phases: number; min_a: number; max_a: number; priority: number; running: boolean }[],
+  surplusW: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  let rem = surplusW;
+  for (const c of [...cs].sort((a, b) => a.priority - b.priority)) {
+    const per = VOLT * c.phases, need = c.min_a * per;
+    if (rem >= need || (c.running && rem >= need / 2)) {
+      const a = Math.min(c.max_a, Math.max(c.min_a, Math.floor(rem / per)));
+      out[c.name] = a;
+      rem -= a * per;
+    } else out[c.name] = 0;
+  }
+  return out;
+}
+
 export function allocate(cs: ChargerState[], budgetW: number | null, fuseA: number | null): Record<string, number> {
   const out: Record<string, number> = {};
   let rem = budgetW ?? Infinity, fuse = fuseA;
   for (const c of [...cs].sort((a, b) => a.priority - b.priority)) {
     if (!c.wants) { out[c.name] = 0; continue; }
-    let a = Math.min(c.max_a, rem / (VOLT * c.phases));
+    let a = Math.min(c.max_a, c.cap_a ?? Infinity, rem / (VOLT * c.phases));
     if (fuse != null) a = Math.min(a, fuse);
     a = Math.floor(a);
     if (a < c.min_a) { out[c.name] = 0; continue; }

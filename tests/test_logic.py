@@ -111,6 +111,9 @@ def test_allocate_priority_and_min_current():
 
 def test_fuse_headroom():
     assert peakguard.fuse_headroom_a(20, (18.0, 10.0, None), 10) == 11.0
+    # solel: alla faser matar ut, laddarna får nästan hela säkringen
+    assert abs(peakguard.fuse_headroom_a(20, (14.0, 14.0, 14.0), 0, export_w=10080) - 17.32) < 0.01
+    assert peakguard.fuse_headroom_a(20, (12.0, 2.0, 2.0), 0, export_w=2000) == 11.0
 
 
 # ---- planerare ---------------------------------------------------------------
