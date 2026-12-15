@@ -22,7 +22,7 @@ tariff:
 chargers:
   - name: Halo
     type: chargeamps
-    car: Kia EV6
+    car: Citroën ë-C4
     phases: 3
     min_a: 6
     max_a: 16
@@ -30,8 +30,8 @@ chargers:
     energy_kwh: 20     # ungefär vad bilen behöver per natt
     ready_by: "07:00"
   - name: Zaptec
-    type: zaptec
-    car: Citroën ë-C4
+    type: zaptec          # Zaptec Go 2
+    car: Kia EV6
     phases: 3
     min_a: 6
     max_a: 16

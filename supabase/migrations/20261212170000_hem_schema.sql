@@ -75,9 +75,9 @@ insert into hem.config (id, data) values (1, '{
              "months": [11,12,1,2,3], "peaks_per_month": 3, "one_peak_per_day": true,
              "price_per_kw": 60, "target_kw": 6.0, "main_fuse_a": 20},
   "chargers": [
-    {"name": "Halo", "type": "chargeamps", "car": "Kia EV6", "id": "", "connector": 1, "phases": 3,
+    {"name": "Halo", "type": "chargeamps", "car": "Citroën ë-C4", "id": "", "connector": 1, "phases": 3,
      "min_a": 6, "max_a": 16, "priority": 1, "energy_kwh": 20, "ready_by": "07:00"},
-    {"name": "Zaptec", "type": "zaptec", "car": "Citroën ë-C4", "id": "", "phases": 3,
+    {"name": "Zaptec", "type": "zaptec", "car": "Kia EV6", "id": "", "phases": 3,
      "min_a": 6, "max_a": 16, "priority": 2, "energy_kwh": 20, "ready_by": "07:00"}
   ],
   "heatpump": {"device_id": "", "offset_param": "47011", "min_offset": -3, "max_offset": 2,
