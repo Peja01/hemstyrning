@@ -2,9 +2,38 @@
 import * as L from "../_shared/logic.ts";
 import { fetchHomeId, fetchLive, fetchPrices, fetchSmhi } from "../_shared/sources.ts";
 import { ChargeAmps, MyUplink, Zaptec } from "../_shared/devices.ts";
-import { cronKey, effectiveConfig, loadAll, loadSecrets, logEvent, saveState, sql } from "../_shared/db.ts";
+import { cronKey, effectiveConfig, getSecret, loadAll, loadSecrets, logEvent, saveState, setSecret, sql } from "../_shared/db.ts";
+import { fetchCars, refreshTokens, TokenExpired, type Tokens } from "../_shared/vehicles.ts";
 
 const WRITE_INTERVAL_MS = 60e3;
+const CARS_INTERVAL_MS = 10 * 60e3;
+
+/** Läser bilarnas batterinivå via Tibber Data API var 10:e minut. */
+async function updateCars(sec: Record<string, string | undefined>, state: Record<string, any>, now: Date, errors: Record<string, string>) {
+  if (!sec.tibber_client_id || !sec.tibber_client_secret) return;
+  const raw = await getSecret("tibber_tokens");
+  if (!raw) return;
+  if (!state.cars_force && state.cars_at && now.getTime() - Date.parse(state.cars_at) < CARS_INTERVAL_MS) {
+    if (state.cars_error) errors.bilar = state.cars_error;
+    return;
+  }
+  state.cars_at = now.toISOString(); state.cars_force = false;
+  let t: Tokens = JSON.parse(raw);
+  const refresh = async () => {
+    t = await refreshTokens(sec.tibber_client_id!, sec.tibber_client_secret!, t.refresh);
+    await setSecret("tibber_tokens", JSON.stringify(t));
+  };
+  try {
+    if (t.exp < now.getTime() + 120e3) await refresh();
+    let cars;
+    try { cars = await fetchCars(t.access, now); }
+    catch (e) { if (!(e instanceof TokenExpired)) throw e; await refresh(); cars = await fetchCars(t.access, now); }
+    state.cars = cars; state.cars_error = null;
+  } catch (e) {
+    const msg = /inloggning 4\d\d/.test(String(e)) ? "Tibber-kopplingen har gått ut. Logga in hos Tibber igen under Inställningar." : String(e);
+    state.cars_error = msg; errors.bilar = msg;
+  }
+}
 
 async function loadPrices(area: string, now: Date): Promise<L.PriceSlot[]> {
   const rows = await sql`select start, "end", sek_per_kwh from hem.prices where area = ${area} and "end" > ${now} order by start`;
@@ -53,10 +82,14 @@ export async function tick(now = new Date()) {
       state.forecast = f.slice(0, 72).map((w) => ({ time: w.time.toISOString(), temp: w.temp }));
     } catch (e) { errors.smhi = String(e); }
   }
+  await updateCars(sec, state, now, errors);
+  const carFor = L.matchCars(cfg.chargers, state.cars ?? []);
+  state.car_match = Object.fromEntries(Object.entries(carFor).map(([k, v]) => [k, v?.id ?? null]));
+  const need = L.energyNeeds(cfg.chargers, settings, carFor, now);
   const prices = await loadPrices(cfg.area, new Date(now.getTime() - 3600e3));
   const forecast: L.WeatherPoint[] = (state.forecast ?? []).map((w: any) => ({ time: new Date(w.time), temp: w.temp }));
   const slotMin = prices.length ? (prices[0].end.getTime() - prices[0].start.getTime()) / 60e3 : 60;
-  state.plans = L.planChargingAll(cfg.chargers, prices, cfg.tariff, now, cfg.charging_capacity_kw, settings.priority, settings.energy_kwh);
+  state.plans = L.planChargingAll(cfg.chargers, prices, cfg.tariff, now, cfg.charging_capacity_kw, settings.priority, need);
   state.heat_plan = L.planHeat(cfg.heatpump, prices, forecast, cfg.tariff, now);
 
   // 2. Pulse: en mätning per minut
@@ -99,7 +132,21 @@ export async function tick(now = new Date()) {
   state.period = { counts: periodCounts, used_kwh: Number(used), elapsed_h: elapsed, remaining_h: total - elapsed };
   state.month_peaks = peaks; state.target_kw = target;
 
-  // 4. Laddning
+  // 4. Laddning. Laddarnas status läses varje körning (även i testläge, det är bara läsning).
+  const devs: Record<string, Zaptec | ChargeAmps | null> = {};
+  for (const c of cfg.chargers) {
+    devs[c.name] = c.type === "zaptec"
+      ? (sec.zaptec_user && sec.zaptec_password ? new Zaptec(sec.zaptec_user, sec.zaptec_password, c.id) : null)
+      : (sec.chargeamps_user && sec.chargeamps_password && sec.chargeamps_api_key
+        ? new ChargeAmps(sec.chargeamps_user, sec.chargeamps_password, sec.chargeamps_api_key, c.id, c.connector ?? 1) : null);
+  }
+  state.charger_status ??= {};
+  await Promise.all(cfg.chargers.map(async (c) => {
+    const d = devs[c.name];
+    if (!d) return;
+    try { state.charger_status[c.name] = await d.status(); }
+    catch (e) { errors[`${c.name} status`] = String(e); }
+  }));
   state.sent ??= {};
   const mode = (n: string) => settings.charger_mode?.[n] ?? "auto";
   const wants = (n: string) => mode(n) !== "auto" ? mode(n) === "on" : L.planActive(state.plans[n], now, slotMin);
@@ -128,13 +175,10 @@ export async function tick(now = new Date()) {
       : ({ on: "Du valde Ladda nu", off: "Du valde Stoppa" } as Record<string, string>)[mode(c.name)] ?? (amps ? "Enligt planen (billig el)" : "Planen är klar eller dyr period");
     try {
       if (!dry) {
-        if (c.type === "zaptec") {
-          if (!sec.zaptec_user || !sec.zaptec_password) throw new Error("Zaptec-inloggning saknas");
-          await new Zaptec(sec.zaptec_user, sec.zaptec_password, c.id).setCurrent(amps, (prev?.a ?? 0) === 0);
-        } else {
-          if (!sec.chargeamps_user || !sec.chargeamps_password || !sec.chargeamps_api_key) throw new Error("Charge Amps-inloggning saknas");
-          await new ChargeAmps(sec.chargeamps_user, sec.chargeamps_password, sec.chargeamps_api_key, c.id, c.connector ?? 1).setCurrent(amps);
-        }
+        const d = devs[c.name];
+        if (!d) throw new Error(c.type === "zaptec" ? "Zaptec-inloggning saknas" : "Charge Amps-inloggning saknas");
+        if (d instanceof Zaptec) await d.setCurrent(amps, (prev?.a ?? 0) === 0);
+        else await d.setCurrent(amps);
       }
       state.sent[c.name] = { a: amps, ts: now.toISOString() };
       await logEvent(c.name, "laddström A", amps, (dry ? "Testläge: " : "") + why);

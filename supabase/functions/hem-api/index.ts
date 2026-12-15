@@ -1,7 +1,8 @@
 // hem-api: appens API. Kräver inloggning med Supabase Auth och att användaren finns i hem.members.
 import * as L from "../_shared/logic.ts";
 import { fetchHomeId, fetchLive } from "../_shared/sources.ts";
-import { cronKey, effectiveConfig, loadAll, loadSecrets, saveSettings, SECRET_NAMES, type SecretName, setSecret, sql } from "../_shared/db.ts";
+import { cronKey, effectiveConfig, getSecret, loadAll, loadSecrets, saveSettings, SECRET_NAMES, type SecretName, setSecret, sql } from "../_shared/db.ts";
+import { authorizeUrl, exchangeCode, randomToken } from "../_shared/vehicles.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -12,6 +13,8 @@ const CORS = {
 };
 const json = (b: unknown, status = 200) => Response.json(b, { status, headers: CORS });
 const r2 = (v: number) => Math.round(v * 100) / 100;
+/** Adressen Tibber skickar tillbaka till efter inloggning. Läggs in som redirect URI i Tibber-klienten. */
+const TIBBER_REDIRECT = `${URL_}/functions/v1/hem-api/tibber/callback`;
 
 class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 
@@ -67,6 +70,10 @@ async function status() {
   const fresh = s.live && now.getTime() - Date.parse(s.live.ts) < 5 * 60e3;
   const h = await history(now, 7);
   const sec = await loadSecrets();
+  const linked = !!(await getSecret("tibber_tokens"));
+  const cars: L.Car[] = s.cars ?? [];
+  const carFor = L.matchCars(cfg.chargers, cars);
+  const need = L.energyNeeds(cfg.chargers, st, carFor, now);
   return {
     time: now.toISOString(),
     dry_run: cfg.dry_run,
@@ -94,10 +101,18 @@ async function status() {
       const plan: L.ChargePlan | undefined = s.plans?.[c.name];
       return [c.name, {
         car: c.car ?? c.name,
+        type: c.type,
+        charger: s.charger_status?.[c.name] && now.getTime() - Date.parse(s.charger_status[c.name].ts) < 10 * 60e3 ? s.charger_status[c.name] : null,
         mode: st.charger_mode?.[c.name] ?? "auto",
         allocated_a: s.allocation?.[c.name] ?? null,
         phases: c.phases,
         energy_kwh: st.energy_kwh?.[c.name] ?? c.energy_kwh,
+        need_kwh: need[c.name],
+        vehicle: carFor[c.name] ? { name: carFor[c.name]!.name || `${carFor[c.name]!.brand} ${carFor[c.name]!.model}`.trim(),
+          soc: carFor[c.name]!.soc, range_km: carFor[c.name]!.range_km, plug: carFor[c.name]!.plug,
+          charging: carFor[c.name]!.charging, ts: carFor[c.name]!.ts } : null,
+        target_soc: st.target_soc?.[c.name] ?? 80,
+        battery_kwh: L.batteryKwh(c, carFor[c.name]),
         ready_by: c.ready_by,
         planned_kw: plan?.kw ?? {},
         planned_kwh: plan?.energy_kwh ?? 0,
@@ -120,10 +135,12 @@ async function status() {
     history: { ...h, events: await events(8) },
     errors: s.errors ?? {},
     secrets: Object.fromEntries(SECRET_NAMES.map((n) => [n, !!sec[n]])),
+    tibber_cars: { linked, redirect_uri: TIBBER_REDIRECT, error: s.cars_error ?? null, updated_at: s.cars_at ?? null,
+      cars: cars.map((c) => ({ id: c.id, name: c.name || `${c.brand} ${c.model}`.trim(), brand: c.brand, model: c.model, soc: c.soc })) },
     config: {
       target_kw: raw.tariff.target_kw, main_fuse_a: raw.tariff.main_fuse_a, price_per_kw: raw.tariff.price_per_kw,
       charging_capacity_kw: raw.charging_capacity_kw,
-      chargers: raw.chargers.map((c) => ({ name: c.name, car: c.car ?? c.name, id: c.id ?? "" })),
+      chargers: raw.chargers.map((c) => ({ name: c.name, car: c.car ?? c.name, id: c.id ?? "", vehicle: c.vehicle ?? "", battery_kwh: c.battery_kwh ?? null })),
       heatpump: { device_id: raw.heatpump.device_id ?? "", offset_param: raw.heatpump.offset_param,
         indoor_temp_param: raw.heatpump.indoor_temp_param, addition_param: raw.heatpump.addition_param },
     },
@@ -164,6 +181,10 @@ async function updateSettings(data: Record<string, unknown>) {
     if (!HHMM.test(String(v))) throw new HttpError(400, "Klockslag ska skrivas som TT:MM");
     (s.ready_by ??= {})[n] = String(v);
   }
+  for (const [n, v] of Object.entries(obj(data.target_soc))) {
+    const x = Number(v);
+    if (names.has(n) && Number.isFinite(x)) (s.target_soc ??= {})[n] = Math.round(Math.max(20, Math.min(100, x)));
+  }
   if (["auto", "komfort"].includes(String(data.heat_mode))) s.heat_mode = data.heat_mode as "auto";
   if (["auto", "on", "off"].includes(String(data.addition_mode))) s.addition_mode = data.addition_mode as "auto";
   if ("min_indoor_c" in data) {
@@ -194,6 +215,9 @@ async function updateConfig(data: Record<string, unknown>) {
     if (typeof c.id === "string") ch.id = c.id.trim().slice(0, 100);
     if (typeof c.car === "string") ch.car = c.car.trim().slice(0, 40);
     if (c.max_a != null) ch.max_a = num(c.max_a, 6, 32);
+    if (typeof c.vehicle === "string") ch.vehicle = c.vehicle.trim().slice(0, 100);
+    if (c.battery_kwh === null || c.battery_kwh === "") delete ch.battery_kwh;
+    else if (c.battery_kwh != null) ch.battery_kwh = num(c.battery_kwh, 10, 200);
   }
   const hp = (data.heatpump ?? {}) as Record<string, unknown>;
   for (const k of ["device_id", "offset_param", "indoor_temp_param", "addition_param"] as const) {
@@ -209,6 +233,45 @@ const EXPORTS: Record<string, [string, string]> = {
   energy: ["start", "start, kwh, sek_per_kwh, cost_sek"],
   events: ["ts", "ts, device, action, value, reason"],
 };
+
+/** Steg 1: appen ber om en inloggningslänk till Tibber. Tillfällig nyckel sparas i Vault i 15 minuter. */
+async function tibberConnect(data: Record<string, unknown>) {
+  const sec = await loadSecrets();
+  if (!sec.tibber_client_id || !sec.tibber_client_secret) throw new HttpError(400, "Spara klient-id och klienthemlighet först");
+  const ret = String(data.return_to ?? "");
+  if (!/^https:\/\/[^\s]+$/.test(ret)) throw new HttpError(400, "Ogiltig returadress");
+  const state = randomToken(24), verifier = randomToken(48);
+  await setSecret("tibber_oauth", JSON.stringify({ state, verifier, return_to: ret, exp: Date.now() + 15 * 60e3 }));
+  return { url: await authorizeUrl(sec.tibber_client_id, TIBBER_REDIRECT, state, verifier), redirect_uri: TIBBER_REDIRECT };
+}
+
+/** Steg 2: Tibber skickar tillbaka användaren hit (utan Supabase-inloggning). Kontrolleras med state. */
+async function tibberCallback(u: URL): Promise<Response> {
+  const raw = await getSecret("tibber_oauth");
+  const p = raw ? JSON.parse(raw) : null;
+  const back = (r: string) => {
+    const to = new URL(p.return_to);
+    to.searchParams.set("tibber", r); to.hash = "installningar";
+    return new Response(null, { status: 302, headers: { Location: to.toString() } });
+  };
+  if (!p || !p.state || u.searchParams.get("state") !== p.state || Date.now() > p.exp) {
+    return new Response("Länken har gått ut. Försök igen från appen.", { status: 400 });
+  }
+  await setSecret("tibber_oauth", JSON.stringify({}));  // engångs
+  const code = u.searchParams.get("code");
+  if (!code) return back("avbrutet");
+  try {
+    const sec = await loadSecrets();
+    const t = await exchangeCode(sec.tibber_client_id!, sec.tibber_client_secret!, code, TIBBER_REDIRECT, p.verifier);
+    await setSecret("tibber_tokens", JSON.stringify(t));
+    await sql`update hem.state set data = data || '{"cars_force": true}'::jsonb where id = 1`;
+    kick();
+    return back("ok");
+  } catch (e) {
+    console.error("tibber callback", e);
+    return back("fel");
+  }
+}
 
 async function exportCsv(table: string, from: string, to: string): Promise<string> {
   const e = EXPORTS[table];
@@ -231,9 +294,10 @@ async function exportCsv(table: string, from: string, to: string): Promise<strin
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
-    const userId = await member(req);
     const u = new URL(req.url);
     const path = u.pathname.replace(/^.*\/hem-api/, "") || "/";
+    if (req.method === "GET" && path === "/tibber/callback") return await tibberCallback(u);
+    const userId = await member(req);
     const body = async () => {
       try { return await req.json() as Record<string, unknown>; } catch { throw new HttpError(400, "Ogiltig JSON"); }
     };
@@ -265,6 +329,12 @@ Deno.serve(async (req) => {
     if (req.method === "GET" && path === "/power") {
       const rows = await sql`select minute, power_w, l1_a, l2_a, l3_a from hem.power where minute >= now() - interval '60 minutes' order by minute`;
       return json(rows.map((r) => ({ t: new Date(r.minute).toISOString(), w: r.power_w, a: [r.l1_a, r.l2_a, r.l3_a] })));
+    }
+    if (req.method === "POST" && path === "/tibber/connect") return json(await tibberConnect(await body()));
+    if (req.method === "POST" && path === "/tibber/refresh") {
+      await sql`update hem.state set data = data || '{"cars_force": true}'::jsonb where id = 1`;
+      kick();
+      return json({ ok: true });
     }
     if (req.method === "GET" && path === "/chat") return json(await chat(200));
     if (req.method === "POST" && path === "/chat") { await addChat(userId, await body()); return json(await chat(200)); }
