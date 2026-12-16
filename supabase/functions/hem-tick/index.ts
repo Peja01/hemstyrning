@@ -148,6 +148,8 @@ export async function tick(now = new Date()) {
   await Promise.all(cfg.chargers.map(async (c) => {
     const d = devs[c.name];
     if (!d) return;
+    // laddare som bara läses av frågas var 5:e minut, så att deras konto inte spärras för många inloggningar
+    if (c.controlled === false && l.mi % 5 !== 0) return;
     try { state.charger_status[c.name] = await d.status(); }
     catch (e) { errors[`${c.name} status`] = String(e); }
   }));
@@ -171,7 +173,7 @@ export async function tick(now = new Date()) {
     alloc = Object.fromEntries(cs.map((c) => [c.name, c.wants ? c.min_a : 0]));
   }
   state.allocation = alloc;
-  for (const c of cfg.chargers) if (c.controlled === false) { delete state.sent[c.name]; }
+  for (const c of cfg.chargers) if (c.controlled === false) delete state.sent[c.name];
   for (const c of ctl) {
     const amps = alloc[c.name], prev = state.sent[c.name];
     if (prev && prev.a === amps) continue;
