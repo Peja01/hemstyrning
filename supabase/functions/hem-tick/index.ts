@@ -86,11 +86,15 @@ export async function tick(now = new Date()) {
   const carFor = L.matchCars(cfg.chargers, state.cars ?? []);
   state.car_match = Object.fromEntries(Object.entries(carFor).map(([k, v]) => [k, v?.id ?? null]));
   const need = L.energyNeeds(cfg.chargers, settings, carFor, now);
+  // Laddare som inte ska styras läses bara av. Deras ström räknas som en del av husets förbrukning.
+  const ctl = cfg.chargers.filter((c) => c.controlled !== false);
   const prices = await loadPrices(cfg.area, new Date(now.getTime() - 3600e3));
+  const planPrices = L.capPrices(prices, cfg.price_cap_sek);
   const forecast: L.WeatherPoint[] = (state.forecast ?? []).map((w: any) => ({ time: new Date(w.time), temp: w.temp }));
   const slotMin = prices.length ? (prices[0].end.getTime() - prices[0].start.getTime()) / 60e3 : 60;
-  state.plans = L.planChargingAll(cfg.chargers, prices, cfg.tariff, now, cfg.charging_capacity_kw, settings.priority, need);
-  state.heat_plan = L.planHeat(cfg.heatpump, prices, forecast, cfg.tariff, now);
+  state.plans = L.planChargingAll(ctl, L.planningPrices(planPrices, cfg.comfort_below_sek), cfg.tariff, now,
+    cfg.charging_capacity_kw, settings.priority, need);
+  state.heat_plan = L.planHeat(cfg.heatpump, planPrices, forecast, cfg.tariff, now, cfg.comfort_below_sek);
 
   // 2. Pulse: en mätning per minut
   let live: L.ChargerState[] | null = null;
@@ -144,29 +148,33 @@ export async function tick(now = new Date()) {
   await Promise.all(cfg.chargers.map(async (c) => {
     const d = devs[c.name];
     if (!d) return;
+    // laddare som bara läses av frågas var 5:e minut, så att deras konto inte spärras för många inloggningar
+    if (c.controlled === false && l.mi % 5 !== 0) return;
     try { state.charger_status[c.name] = await d.status(); }
     catch (e) { errors[`${c.name} status`] = String(e); }
   }));
   state.sent ??= {};
   const mode = (n: string) => settings.charger_mode?.[n] ?? "auto";
   const wants = (n: string) => mode(n) !== "auto" ? mode(n) === "on" : L.planActive(state.plans[n], now, slotMin);
-  const cs: L.ChargerState[] = cfg.chargers.map((c) => ({ name: c.name, phases: c.phases, min_a: c.min_a, max_a: c.max_a,
+  const cs: L.ChargerState[] = ctl.map((c) => ({ name: c.name, phases: c.phases, min_a: c.min_a, max_a: c.max_a,
     priority: c.name === settings.priority ? 0 : c.priority, wants: wants(c.name), current_a: state.sent[c.name]?.a ?? 0 }));
   let alloc: Record<string, number>;
   if (live && state.live) {
     const chargersW = cs.reduce((s, c) => s + c.current_a * L.VOLT * c.phases, 0);
     const budget = L.chargerBudgetW({ counts: periodCounts, target_kw: target, used_kwh: Number(used), elapsed_h: elapsed,
       remaining_h: total - elapsed, house_w: state.live.power_w, chargers_w: chargersW });
-    const minW = Math.min(...cfg.chargers.map((c) => c.min_a * L.VOLT * c.phases));
-    state.peak_tight = budget != null && budget < minW;
+    const minW = Math.min(...ctl.map((c) => c.min_a * L.VOLT * c.phases));
+    state.peak_tight = budget != null && ctl.length > 0 && budget < minW;
     const fuse = L.fuseHeadroomA(cfg.tariff.main_fuse_a, state.live.currents, cs.reduce((s, c) => s + c.current_a, 0));
-    alloc = L.allocate(cs, budget, fuse);
+    const prio = settings.priority && ctl.some((c) => c.name === settings.priority) ? settings.priority : null;
+    alloc = L.allocate(cs, budget, fuse, prio, (settings.priority_share ?? 100) / 100);
   } else {
     state.peak_tight = false;
     alloc = Object.fromEntries(cs.map((c) => [c.name, c.wants ? c.min_a : 0]));
   }
   state.allocation = alloc;
-  for (const c of cfg.chargers) {
+  for (const c of cfg.chargers) if (c.controlled === false) delete state.sent[c.name];
+  for (const c of ctl) {
     const amps = alloc[c.name], prev = state.sent[c.name];
     if (prev && prev.a === amps) continue;
     const lowering = prev && amps < prev.a;

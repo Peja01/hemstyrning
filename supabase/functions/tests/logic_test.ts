@@ -53,7 +53,7 @@ Deno.test("budgeten minskar när timmen är tung", () => {
 });
 Deno.test("fördelning efter prioritet, minsta ström och säkring", () => {
   assertEquals(L.allocate([st("Zaptec", 2), st("Halo", 1)], 6000, null), { Halo: 8, Zaptec: 0 });
-  assertEquals(L.allocate([st("Halo", 1), st("Zaptec", 2)], null, 14), { Halo: 14, Zaptec: 0 });
+  assertEquals(L.allocate([st("Halo", 1), st("Zaptec", 2)], null, 14), { Halo: 7, Zaptec: 7 });
   assertEquals(L.allocate([st("Halo", 1), st("Zaptec", 2)], null, null), { Halo: 16, Zaptec: 16 });
   assertEquals(L.allocate([st("Halo", 1), st("Zaptec", 0)], 6000, null), { Halo: 0, Zaptec: 8 });
   assertEquals(L.fuseHeadroomA(20, [18, 10, null], 10), 11);
@@ -143,4 +143,35 @@ Deno.test("laddarnas status tolkas lika för Zaptec och Charge Amps", async () =
   assertEquals(["Available", "Connected", "Charging", "Finishing", "SuspendedEV", "Error"].map((x) => chargeAmpsMode(x)),
     ["ingen_bil", "ansluten", "laddar", "klar", "klar", "fel"]);
   assertEquals(chargeAmpsMode("Charging", false), "offline");
+});
+
+Deno.test("två bilar delar lika, prioriterad får allt eller 70 %", () => {
+  const two = [st("Halo", 1), st("Zaptec", 2)];
+  assertEquals(L.allocate(two, null, 20), { Halo: 10, Zaptec: 10 });
+  assertEquals(L.allocate(two, null, 20, "Zaptec", 1), { Halo: 0, Zaptec: 16 });       // 4 A över räcker inte till Halo
+  assertEquals(L.allocate(two, null, 24, "Zaptec", 1), { Halo: 8, Zaptec: 16 });       // resten går vidare
+  assertEquals(L.allocate(two, null, 20, "Zaptec", 0.7), { Halo: 6, Zaptec: 14 });
+  assertEquals(L.allocate(two, 16 * 690, null, "Halo", 0.7), { Halo: 10, Zaptec: 6 }); // Zaptec får minsta ström, effektbudget delas på samma sätt
+  // en enfasladdare tillsammans med en trefasladdare
+  const one = { ...st("Zaptec", 2), phases: 1 };
+  assertEquals(L.allocate([st("Halo", 1), one], 6900, null), { Halo: 6, Zaptec: 12 });
+});
+Deno.test("takpris och bekvämlighet under 50 öre", () => {
+  const now = at(14, 18);
+  const capped = L.capPrices(dayPrices(now, [2.0, 0.5, 1.2]), 0.89);
+  assertEquals(capped.map((p) => p.sek), [0.89, 0.5, 0.89]);
+  // under 50 öre utan stor skillnad: alla timmar lika billiga, bilen laddar så tidigt som möjligt
+  const flat = dayPrices(now, [0.45, 0.40, 0.30, 0.35, 0.42, 0.44, 0.41]);
+  const p = L.planChargingAll([ch("Halo", "chargeamps", 1, 11)], L.planningPrices(flat, 0.5), T, now, 11.04);
+  assertEquals(hours(p.Halo), [22]);   // första timmen utanför effekttiden
+  // stor skillnad inom några timmar: väntar på den riktigt billiga timmen
+  const dip = dayPrices(now, [0.45, 0.45, 0.45, 0.45, 0.45, 0.05, 0.45]);
+  const q = L.planChargingAll([ch("Halo", "chargeamps", 1, 11)], L.planningPrices(dip, 0.5), T, now, 11.04);
+  assertEquals(hours(q.Halo), [23]);
+  // värmen sänks inte för små skillnader under 50 öre, men gör det över
+  const wx = Array.from({ length: 8 }, (_, i) => ({ time: new Date(now.getTime() + i * 3600e3), temp: 0 }));
+  const h = L.planHeat(HP, dayPrices(now, [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.48, 0.49]), wx, T, now, 0.5);
+  assert(h.every((x) => x.offset >= 0));
+  const h2 = L.planHeat(HP, dayPrices(now, [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.48, 0.49]), wx, T, now);
+  assert(h2.some((x) => x.offset < 0));
 });

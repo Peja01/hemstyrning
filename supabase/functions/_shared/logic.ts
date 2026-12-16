@@ -13,6 +13,7 @@ export interface ChargerCfg {
   name: string; type: "zaptec" | "chargeamps"; car?: string; id?: string; connector?: number;
   phases: number; min_a: number; max_a: number; priority: number; energy_kwh: number; ready_by: string;
   vehicle?: string; battery_kwh?: number;   // bil i Tibber-kontot (enhets-id, tomt = automatiskt) och batteristorlek
+  controlled?: boolean;                     // false = laddaren läses bara av, appen skickar aldrig kommandon till den
 }
 export interface HeatCfg {
   device_id?: string; offset_param: string; min_offset: number; max_offset: number; preheat_below_c: number;
@@ -22,12 +23,15 @@ export interface HeatCfg {
 export interface Config {
   area: string; lat: number; lon: number; dry_run: boolean; charging_capacity_kw: number;
   tariff: Tariff; chargers: ChargerCfg[]; heatpump: HeatCfg;
+  price_cap_sek?: number;       // takpris i elavtalet: dyrare timmar kostar ändå bara så här mycket
+  comfort_below_sek?: number;   // under detta pris går bekvämlighet före små prisskillnader
 }
 export interface Settings {
   charger_mode?: Record<string, "auto" | "on" | "off">; priority?: string | null;
   energy_kwh?: Record<string, number>; ready_by?: Record<string, string>;
   heat_mode?: "auto" | "komfort"; addition_mode?: "auto" | "on" | "off"; min_indoor_c?: number | null;
   target_soc?: Record<string, number>;
+  priority_share?: number;   // andel av strömmen till prioriterad bil när båda laddar: 100 eller 70 (%)
 }
 export interface PriceSlot { start: Date; end: Date; sek: number }
 export interface WeatherPoint { time: Date; temp: number }
@@ -114,20 +118,67 @@ export function fuseHeadroomA(fuse: number, currents: (number | null)[], charger
   if (!known.length) return null;
   return Math.max(0, fuse - margin - (Math.max(...known) - chargersA));
 }
-export function allocate(cs: ChargerState[], budgetW: number | null, fuseA: number | null): Record<string, number> {
-  const out: Record<string, number> = {};
-  let rem = budgetW ?? Infinity, fuse = fuseA;
-  for (const c of [...cs].sort((a, b) => a.priority - b.priority)) {
-    if (!c.wants) { out[c.name] = 0; continue; }
-    let a = Math.min(c.max_a, rem / (VOLT * c.phases));
-    if (fuse != null) a = Math.min(a, fuse);
-    a = Math.floor(a);
-    if (a < c.min_a) { out[c.name] = 0; continue; }
+/** Laddström per laddare (A) inom effektbudget (W) och säkringsmarginal (A).
+ * Laddar flera bilar samtidigt delar de lika. Är en bil prioriterad får den `share` av utrymmet (1 = allt, 0.7 = 70 %).
+ * Det som blir över, t.ex. när en bil redan laddar för fullt, går vidare till nästa bil. */
+export function allocate(cs: ChargerState[], budgetW: number | null, fuseA: number | null,
+  prioritized: string | null = null, share = 1): Record<string, number> {
+  const out: Record<string, number> = Object.fromEntries(cs.map((c) => [c.name, 0]));
+  const W = budgetW ?? Infinity, F = fuseA ?? Infinity;
+  const order = cs.filter((c) => c.wants)
+    .sort((a, b) => ((a.name === prioritized ? 0 : 1) - (b.name === prioritized ? 0 : 1)) || a.priority - b.priority);
+  const fit = (c: ChargerState, w: number, f: number) => Math.floor(Math.min(c.max_a, w / (VOLT * c.phases), f));
+  let active = [...order];
+  while (active.length) {
+    const n = active.length, hasPrio = n > 1 && active[0].name === prioritized;
+    const weight = (i: number) => hasPrio ? (i === 0 ? share : (1 - share) / (n - 1)) : 1 / n;
+    const part = (x: number, w: number) => w === 0 ? 0 : x * w;
+    const a = active.map((c, i) => fit(c, part(W, weight(i)), part(F, weight(i))));
+    const low = active.map((c, i) => a[i] < c.min_a ? i : -1).filter((i) => i >= 0);
+    if (!low.length) { active.forEach((c, i) => out[c.name] = a[i]); break; }
+    // Går det att ge de svaga minsta ström och ändå låta de andra ladda? Då tas det från de andra.
+    const lowSet = new Set(low), rest = active.map((_, i) => i).filter((i) => !lowSet.has(i));
+    if (rest.length && !(hasPrio && share >= 1)) {
+      const w2 = W - low.reduce((s, i) => s + active[i].min_a * VOLT * active[i].phases, 0);
+      const f2 = F - low.reduce((s, i) => s + active[i].min_a, 0);
+      const tot = rest.reduce((s, i) => s + weight(i), 0);
+      const b = rest.map((i) => w2 >= 0 && f2 >= 0 ? fit(active[i], part(w2, weight(i) / tot), part(f2, weight(i) / tot)) : 0);
+      if (rest.every((i, k) => b[k] >= active[i].min_a)) {
+        low.forEach((i) => out[active[i].name] = active[i].min_a);
+        rest.forEach((i, k) => out[active[i].name] = b[k]);
+        break;
+      }
+    }
+    active.splice(low[low.length - 1], 1);   // den med lägst prioritet av dem som inte når minsta ström får vänta
+  }
+  // Fyll på med det som blev över, i prioritetsordning
+  let remW = W - order.reduce((s, c) => s + out[c.name] * VOLT * c.phases, 0);
+  let remF = F - order.reduce((s, c) => s + out[c.name], 0);
+  for (const c of order) {
+    const cur = out[c.name];
+    const a = Math.floor(Math.min(c.max_a, cur + remW / (VOLT * c.phases), cur + remF));
+    if (a <= cur || a < c.min_a) continue;
     out[c.name] = a;
-    rem -= a * VOLT * c.phases;
-    if (fuse != null) fuse -= a;
+    remW -= (a - cur) * VOLT * c.phases; remF -= a - cur;
   }
   return out;
+}
+
+// ---- elpriser ---------------------------------------------------------------------
+/** Elavtalets takpris: timmar över taket kostar som taket. */
+export function capPrices(prices: PriceSlot[], cap?: number | null): PriceSlot[] {
+  return cap == null || !(cap > 0) ? prices : prices.map((p) => ({ ...p, sek: Math.min(p.sek, cap) }));
+}
+/** Finns det en klart billigare stund inom några timmar? Då lönar det sig att vänta/flytta även när det är billigt. */
+export function bigDiffNear(prices: PriceSlot[], p: PriceSlot, diffSek = 0.30, windowH = 3): boolean {
+  const w = windowH * 3600e3;
+  return prices.some((q) => Math.abs(q.start.getTime() - p.start.getTime()) <= w && q.sek <= p.sek - diffSek);
+}
+/** Priser för planeringen. Under bekvämlighetsgränsen räknas alla stunder som lika billiga (då laddar bilen
+ * så snart som möjligt), utom när en klart billigare stund ligger nära. */
+export function planningPrices(prices: PriceSlot[], comfortBelow?: number | null): PriceSlot[] {
+  if (comfortBelow == null || !(comfortBelow > 0)) return prices;
+  return prices.map((p) => p.sek < comfortBelow && !bigDiffNear(prices, p) ? { ...p, sek: 0 } : p);
 }
 
 // ---- planering ------------------------------------------------------------------
@@ -175,7 +226,7 @@ export function tempAt(f: WeatherPoint[], when: Date): number | null {
 const sv = (v: number, d = 2) => v.toFixed(d).replace(".", ",");
 
 export interface HeatStep { start: string; offset: number; reason: string }
-export function planHeat(hp: HeatCfg, prices: PriceSlot[], f: WeatherPoint[], t: Tariff, now: Date): HeatStep[] {
+export function planHeat(hp: HeatCfg, prices: PriceSlot[], f: WeatherPoint[], t: Tariff, now: Date, comfortBelow?: number | null): HeatStep[] {
   const up = prices.filter((p) => p.end > now);
   if (!up.length) return [];
   const r = up.map((p) => p.sek).sort((a, b) => a - b);
@@ -190,6 +241,8 @@ export function planHeat(hp: HeatCfg, prices: PriceSlot[], f: WeatherPoint[], t:
       if (counts(t, p.start) && off > 1) [off, why] = [1, "Billigt, men inom effekttiden: höjer lite"];
     } else if (p.sek >= high) [off, why] = veryCold ? [-1, "Dyrt men mycket kallt: sänker bara lite"] : [hp.min_offset, "Dyrt: sänker värmen en stund"];
     else [off, why] = [0, "Normalpris: värmer som vanligt"];
+    if (off < 0 && comfortBelow != null && p.sek < comfortBelow && !bigDiffNear(up, p))
+      [off, why] = [0, "Billigt nog: bekvämlighet före små prisskillnader"];
     off = Math.max(hp.min_offset, Math.min(hp.max_offset, off));
     const extra = `${sv(p.sek)} kr/kWh` + (temp != null ? `, ${Math.round(temp)} °C ute` : "");
     return { start: p.start.toISOString(), offset: off, reason: `${why} (${extra}).` };

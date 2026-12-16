@@ -304,6 +304,7 @@ function chargerLine(c) {
   return `<div class="cst ${k}"><span class="led"></span>${parts.join(' · ')}</div>`;
 }
 function carStatus(c, d) {
+  if (c.controlled === false) return ['Styrs inte av appen. Laddaren sköts i sin egen app, här visas bara läget.', ''];
   if (c.mode === 'off') return ['Stoppad. Laddar inte förrän du väljer Auto eller Ladda nu.', 'warn'];
   if (c.allocated_a > 0) return [`Laddar nu med ${c.allocated_a} A (cirka ${num(c.allocated_a*230*c.phases/1000)} kW).`, ''];
   if (c.mode === 'on') return ['Vill ladda, men effekttaket är nått. Fortsätter när det finns utrymme.', 'warn'];
@@ -334,11 +335,12 @@ function renderCars(d) {
     const [st, cls] = carStatus(c, d), pri = d.priority === n;
     return `<div class="dev">
       <div class="row"><div class="name"><span class="dot" style="background:${CAR[i%2]}"></span>${esc(CHARGER[c.type] || n)} <small style="font-weight:400">${esc(c.car)}</small></div>
-      <button class="star ${pri?'on':''}" aria-pressed="${pri}" data-act="prio" data-n="${esc(n)}">${STAR}${pri?'Prioriterad':'Prioritera'}</button></div>
+      ${c.controlled === false ? '' : `<button class="star ${pri?'on':''}" aria-pressed="${pri}" data-act="prio" data-n="${esc(n)}">${STAR}${pri?'Prioriterad':'Prioritera'}</button>`}</div>
       ${chargerLine(c)}
       ${carBattery(c)}
       <div class="status ${cls}">${esc(st)}</div>
-      <div class="row">${seg([['auto','Auto'],['on','Ladda nu'],['off','Stoppa']], c.mode, 'mode:'+esc(n))}</div>
+      ${c.controlled === false ? '' : `<div class="row">${seg([['auto','Auto'],['on','Ladda nu'],['off','Stoppa']], c.mode, 'mode:'+esc(n))}</div>`}
+      ${pri && d.priority_share != null ? `<div><span class="lb">När båda bilarna laddar får den här</span>${seg([['100','Allt som behövs'],['70','70 %']], String(d.priority_share), 'share')}</div>` : ''}
       <div class="row">
         ${c.vehicle && c.vehicle.soc != null && (Date.now() - Date.parse(c.vehicle.ts)) < 12*3600e3
           ? `<div><span class="lb">Ladda till</span><div class="step"><button data-act="soc" data-n="${esc(n)}" data-v="-5" aria-label="Minska">−</button><b>${num(c.target_soc,0)} %</b><button data-act="soc" data-n="${esc(n)}" data-v="5" aria-label="Öka">+</button></div><small>${c.need_kwh > 0 ? `cirka ${num(c.need_kwh,0)} kWh` : 'redan klar'}</small></div>`
@@ -641,6 +643,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b || !D) return;
   const a = b.dataset.act, n = b.dataset.n, v = b.dataset.v;
   if (a === 'prio') send({priority: D.priority === n ? null : n});
+  else if (a === 'share') send({priority_share: +v});
   else if (a.startsWith('mode:')) send({charger_mode: {[a.slice(5)]: v}});
   else if (a === 'soc') send({target_soc: {[n]: Math.max(20, Math.min(100, D.chargers[n].target_soc + +v))}});
   else if (a === 'kwh') send({energy_kwh: {[n]: Math.max(0, D.chargers[n].energy_kwh + +v)}});

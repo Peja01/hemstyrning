@@ -97,11 +97,15 @@ async function status() {
     temps: forecast.slice(0, 48).map((w) => ({ time: w.time.toISOString(), c: w.temp })),
     outdoor_c: L.tempAt(forecast, now),
     priority: st.priority ?? null,
+    priority_share: st.priority_share ?? 100,
+    price_cap_sek: cfg.price_cap_sek ?? null,
+    comfort_below_sek: cfg.comfort_below_sek ?? null,
     chargers: Object.fromEntries(cfg.chargers.map((c) => {
       const plan: L.ChargePlan | undefined = s.plans?.[c.name];
       return [c.name, {
         car: c.car ?? c.name,
         type: c.type,
+        controlled: c.controlled !== false,
         charger: s.charger_status?.[c.name] && now.getTime() - Date.parse(s.charger_status[c.name].ts) < 10 * 60e3 ? s.charger_status[c.name] : null,
         mode: st.charger_mode?.[c.name] ?? "auto",
         allocated_a: s.allocation?.[c.name] ?? null,
@@ -169,6 +173,10 @@ async function updateSettings(data: Record<string, unknown>) {
   const names = new Set(cfg.chargers.map((c) => c.name));
   const obj = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
   if ("priority" in data) s.priority = names.has(String(data.priority)) ? String(data.priority) : null;
+  if (data.priority_share != null) {
+    if (![70, 100].includes(Number(data.priority_share))) throw new HttpError(400, "Andelen ska vara 70 eller 100 %");
+    s.priority_share = Number(data.priority_share);
+  }
   for (const [n, m] of Object.entries(obj(data.charger_mode))) {
     if (names.has(n) && ["auto", "on", "off"].includes(String(m))) (s.charger_mode ??= {})[n] = m as "auto";
   }
@@ -209,12 +217,18 @@ async function updateConfig(data: Record<string, unknown>) {
   if (t.main_fuse_a != null) cfg.tariff.main_fuse_a = num(t.main_fuse_a, 10, 100);
   if (t.price_per_kw != null) cfg.tariff.price_per_kw = num(t.price_per_kw, 0, 500);
   if (data.charging_capacity_kw != null) cfg.charging_capacity_kw = num(data.charging_capacity_kw, 1, 44);
+  for (const k of ["price_cap_sek", "comfort_below_sek"] as const) {
+    if (data[k] === null || data[k] === "") delete cfg[k];
+    else if (data[k] != null) cfg[k] = num(data[k], 0, 10);
+  }
   for (const c of (Array.isArray(data.chargers) ? data.chargers : []) as Record<string, unknown>[]) {
     const ch = cfg.chargers.find((x) => x.name === c.name);
     if (!ch) continue;
     if (typeof c.id === "string") ch.id = c.id.trim().slice(0, 100);
     if (typeof c.car === "string") ch.car = c.car.trim().slice(0, 40);
     if (c.max_a != null) ch.max_a = num(c.max_a, 6, 32);
+    if (typeof c.controlled === "boolean") ch.controlled = c.controlled;
+    if (c.phases != null) ch.phases = [1, 3].includes(Number(c.phases)) ? Number(c.phases) : ch.phases;
     if (typeof c.vehicle === "string") ch.vehicle = c.vehicle.trim().slice(0, 100);
     if (c.battery_kwh === null || c.battery_kwh === "") delete ch.battery_kwh;
     else if (c.battery_kwh != null) ch.battery_kwh = num(c.battery_kwh, 10, 200);
